@@ -171,7 +171,7 @@ MonoBehaviour:
   focusPoint: {fileID: 0}
   focusHeight: 0
   animator: {fileID: 860143020531556917}
-  attackDuration: 1
+  attackDuration: 0.5
   presenceAudioSource: {fileID: 2286451229863640084}
   attackAudioSource: {fileID: 8671622808394906465}
   presenceAudioClip: {fileID: 8300000, guid: b62ec83a949dc8d428e2c2faaa0d1b15, type: 3}

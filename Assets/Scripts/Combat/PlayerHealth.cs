@@ -8,6 +8,9 @@ public class PlayerHealth : MonoBehaviour
     private int currentHealth;
 
     public int CurrentHealth => currentHealth;
+
+    [SerializeField] private DeathScreen deathScreen;
+
     public void RestoreSavedHealth(int maximum, int health, int shield)
     {
         if (maximum <= 0 || health < 0 || health > maximum || shield < 0)
@@ -86,8 +89,8 @@ public class PlayerHealth : MonoBehaviour
 
     private void Die()
     {
-        Debug.Log("[Player] Player died.");
-        // Death behaviour will be implemented later.
+        Debug.Log("Player died. Starting death screen.", this);
+        deathScreen.ShowDeathScreen();
     }
 
     public void IncreaseMaxHealthAndFullyHeal(int amount)
