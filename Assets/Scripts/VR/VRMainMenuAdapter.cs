@@ -9,7 +9,6 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 public sealed class VRMainMenuAdapter : MonoBehaviour
 {
     Camera head;
-    bool launching;
     VRMenuNavigation navigation;
 
     public void Initialize(Scene scene, Camera view)
@@ -26,7 +25,14 @@ public sealed class VRMainMenuAdapter : MonoBehaviour
                 focus.enabled = false;
             }
             foreach (var menu in root.GetComponentsInChildren<SinglePlayerMenu>(true))
-                menu.ConfigureUnsavedPreview(LaunchTest);
+                menu.ConfigureGameplayScene("Test Scene");
+            foreach (var menu in root.GetComponentsInChildren<MultiplayerMenu>(true))
+            {
+                if (menu.SessionCodeInput == null) continue;
+                var keyboard = menu.SessionCodeInput.GetComponent<VRJoinCodeKeyboard>();
+                if (keyboard == null) keyboard = menu.SessionCodeInput.gameObject.AddComponent<VRJoinCodeKeyboard>();
+                keyboard.Initialize(menu.SessionCodeInput, menu.ConfirmJoinButton, navigation);
+            }
             foreach (var canvas in root.GetComponentsInChildren<Canvas>(true))
             {
                 if (!canvas.isRootCanvas) continue;
@@ -73,16 +79,4 @@ public sealed class VRMainMenuAdapter : MonoBehaviour
         }
     }
 
-    void LaunchTest()
-    {
-        if (launching) return;
-        if (!Application.CanStreamedLevelBeLoaded("VR_Test"))
-        {
-            Debug.LogError("[VR] Add VR_Test to the Quest build scene list.", this);
-            return;
-        }
-        launching = true;
-        Time.timeScale = 1;
-        SceneManager.LoadSceneAsync("VR_Test");
-    }
 }

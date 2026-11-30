@@ -65,6 +65,31 @@ public class RewardController : MonoBehaviour
 
     private RewardState state = RewardState.Exploring;
     public bool IsInteracting => state != RewardState.Exploring;
+    bool externalControls;
+    public bool IsChoosingReward => state == RewardState.Selecting;
+    public CardData OfferedCard => selectedCardReward;
+    public bool CardIsSelected => selectedReward == RewardChoice.Card;
+
+    public void ConfigureTrackedHeadset(CombatController combat, PlayerNodeMover mover, CardSystem cards,
+        PlayerHealth health, Camera head)
+    {
+        combatController = combat; player = mover; cardSystem = cards;
+        playerHealth = health; mainCamera = head; externalControls = true;
+    }
+
+    public void SelectVRReward(bool card)
+    {
+        if (!IsChoosingReward || PauseMenuController.BlocksGameplayInput) return;
+        if (card && selectedCardReward == null) return;
+        var choice = card ? RewardChoice.Card : RewardChoice.Heart;
+        if (choice != selectedReward) SelectReward(choice);
+    }
+
+    public void CollectVRReward()
+    {
+        if (IsChoosingReward && !PauseMenuController.BlocksGameplayInput)
+            StartCoroutine(CollectSelectedReward());
+    }
     private RewardChest lookedAtChest;
     private RewardChest activeChest;
 
@@ -348,6 +373,7 @@ public class RewardController : MonoBehaviour
 
     private void HandleSelection()
     {
+        if (externalControls) { AnimateSelection(); return; }
         if (Pressed(previous))
             SelectReward(RewardChoice.Heart);
 

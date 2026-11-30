@@ -56,10 +56,7 @@ public sealed class VRPauseMenu : MonoBehaviour
             focus.StopAllCoroutines();
             focus.enabled = false;
         }
-        foreach (var save in surface.GetComponentsInChildren<PauseSaveMenu>(true))
-            save.ConfigureUnavailable("VR test progress is not saved. Saving will be added later.");
-        // Desktop explicit links include Save Game. Automatic navigation skips
-        // that disabled button instead of trapping the stick on it.
+        // Use spatial navigation across the active pause buttons.
         foreach (var button in panel.GetComponentsInChildren<Button>(true))
             button.navigation = new Navigation { mode = Navigation.Mode.Automatic, wrapAround = true };
         navigation = gameObject.AddComponent<VRMenuNavigation>();

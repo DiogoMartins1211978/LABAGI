@@ -409,7 +409,7 @@ public class CardSystem : MonoBehaviour
         {
             selected = index;
             CardData card = hand[index].Data;
-            if (card != null && card.cardSound != null && playerHealth != null) card.PlayCardFeedback(this.transform, hand[index].Level);
+            if (card != null && card.cardSound != null && playerHealth != null) card.PlayCardFeedback(null, hand[index].Level);
             LogHand($"Selected slot {index + 1} (Hover)");
         }
     }

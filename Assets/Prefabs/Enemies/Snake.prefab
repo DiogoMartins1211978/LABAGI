@@ -154,8 +154,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Enemy
   maxHealth: 15
   attackPattern:
-  - {fileID: 11400000, guid: 7b0aa9656d51a304a92982a405837e35, type: 2}
-  - {fileID: 11400000, guid: 7b0aa9656d51a304a92982a405837e35, type: 2}
+  - {fileID: 11400000, guid: e333a638eae24b119d518d832da1d514, type: 2}
+  - {fileID: 11400000, guid: e333a638eae24b119d518d832da1d514, type: 2}
   - {fileID: 11400000, guid: b2f2211aeffd82940b9ccf9032c5b226, type: 2}
   spotRange: 0
   spotAngle: 35

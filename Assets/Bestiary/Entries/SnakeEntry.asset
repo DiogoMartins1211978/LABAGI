@@ -15,11 +15,11 @@ MonoBehaviour:
   enemyId: enemy.snake
   displayName: Snake
   description: ----
-  silhouette: {fileID: 21300000, guid: c1f02d483c965974d9fa216d627f772e, type: 3}
-  portrait: {fileID: 21300000, guid: 48a908b9f9070c64bba15d3d4613f525, type: 3}
-  modelPrefab: {fileID: 3336003750909610905, guid: a07321ae221df394396e02fb6f26a7d9, type: 3}
+  silhouette: {fileID: 21300000, guid: fa34247e100692d41967bc414e817dfc, type: 3}
+  portrait: {fileID: 21300000, guid: 7c0cf099177a03f4db7ad4925116e57c, type: 3}
+  modelPrefab: {fileID: 3336003750909610905, guid: 456911d2e7595a144bacf0f5f1dc1e95, type: 3}
   previewEulerAngles: {x: 0, y: 0, z: 0}
-  previewPadding: 8
+  previewPadding: 1.2
   dropInformationKnown: 0
   possibleDrops: []
   regions: []

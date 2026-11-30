@@ -3,8 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
-// First integration stage: head-relative room movement only. Add to a separate
-// root in the copied VR scene, not the PC/mobile scene or the XR rig prefab asset.
+// Tracked-head gameplay bridge. In shared scenes, keep under VRPlatformGate.
 [DefaultExecutionOrder(-20000)]
 [DisallowMultipleComponent]
 public sealed class VRRoomRig : MonoBehaviour
@@ -17,7 +16,7 @@ public sealed class VRRoomRig : MonoBehaviour
     [SerializeField] XROrigin origin;
     [Tooltip("Enable headset-directed scanning while keeping combat and enemy discovery off for this test.")]
     [SerializeField] bool enableLidar = true;
-    [Tooltip("Enable tracked-head combat and right-controller card controls. Other menus and rewards stay off.")]
+    [Tooltip("Enable tracked-head combat, card controls and chest rewards.")]
     [SerializeField] bool enableCombat = true;
     [Tooltip("Hide the legacy player body mesh so it cannot mask LiDAR points around the tracked headset. Colliders stay enabled.")]
     [SerializeField] bool hideDesktopBody = true;
@@ -27,6 +26,11 @@ public sealed class VRRoomRig : MonoBehaviour
 
     void Awake()
     {
+        if (GetComponentInParent<VRPlatformGate>(true) != null && !VRPlatformGate.IsQuestBuild)
+        {
+            enabled = false;
+            return;
+        }
         if (activeBridge != null && activeBridge != this && activeBridge.gameObject.scene == gameObject.scene)
         {
             Debug.LogWarning("[VR] Ignored a duplicate VRRoomRig in this scene.", this);
@@ -99,8 +103,14 @@ public sealed class VRRoomRig : MonoBehaviour
         VRRuntimeSession.GetOrCreate().Adopt(origin);
         gameObject.AddComponent<VRPauseMenu>().Initialize(origin.Camera);
         gameObject.AddComponent<VRBestiary>().Initialize(origin.Camera);
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+            foreach (var session in root.GetComponentsInChildren<SaveGameSession>(true))
+            {
+                session.ConfigureVR(origin);
+                session.enabled = true;
+            }
         Debug.Log("[VR] Left stick changes rooms; headset controls looking. LiDAR " + (enableLidar ? "enabled" : "disabled")
-            + "; combat " + (enableCombat ? "enabled" : "disabled") + "; left Menu opens pause. Saving and rewards remain off.", this);
+            + "; combat " + (enableCombat ? "enabled" : "disabled") + "; left Menu opens pause. Use Single Player to activate a save slot.", this);
     }
 
     void ConfigureCombat()
@@ -127,6 +137,15 @@ public sealed class VRRoomRig : MonoBehaviour
         var controls = GetComponent<VRCombatCards>();
         if (controls == null) controls = gameObject.AddComponent<VRCombatCards>();
         controls.Initialize(cards, combat, health, origin.Camera);
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+            foreach (var rewards in root.GetComponentsInChildren<RewardController>(true))
+            {
+                rewards.ConfigureTrackedHeadset(combat, player, cards, health, origin.Camera);
+                rewards.enabled = true;
+                gameObject.AddComponent<VRRewards>().Initialize(rewards, origin.Camera);
+                return;
+            }
+        Debug.LogWarning("[VR] No RewardController found; chest interactions are unavailable.", this);
     }
 
     void DisableOtherSystemsForMovementTest()

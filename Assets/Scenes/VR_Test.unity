@@ -4105,6 +4105,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BestiaryDiscovery
   entries:
   - {fileID: 11400000, guid: 085b27bed0edf0345898ca48fc7e177c, type: 2}
+  - {fileID: 11400000, guid: 511e275c3aa141628ed8e88c118ee261, type: 2}
+  - {fileID: 11400000, guid: de1cfef927454b56858a67d4c1193455, type: 2}
+  - {fileID: 11400000, guid: a2d7ccb5ba214f9daf8e37b3aca86dc8, type: 2}
   combatController: {fileID: 0}
 --- !u!114 &311532858
 MonoBehaviour:

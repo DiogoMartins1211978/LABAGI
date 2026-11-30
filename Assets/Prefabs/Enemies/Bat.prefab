@@ -326,6 +326,9 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 82ac4309e0148b54ab3449c0d462fc63, type: 3}
       insertIndex: -1
+      addedObject: {fileID: 8140000000000000001}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 82ac4309e0148b54ab3449c0d462fc63, type: 3}
+      insertIndex: -1
       addedObject: {fileID: -6002970269665775993}
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 82ac4309e0148b54ab3449c0d462fc63, type: 3}
       insertIndex: -1
@@ -670,3 +673,16 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: 0}
+--- !u!114 &8140000000000000001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1230464510362226104}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb044e54a2e44fd4a2312defa912e26c, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::BestiaryIdentity
+  entry: {fileID: 11400000, guid: de1cfef927454b56858a67d4c1193455, type: 2}

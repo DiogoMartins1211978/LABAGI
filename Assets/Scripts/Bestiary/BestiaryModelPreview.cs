@@ -92,8 +92,8 @@ public sealed class BestiaryModelPreview : MonoBehaviour
             return false;
         }
 
-        Bounds bounds = renderers[0].bounds;
-        foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+        Bounds bounds = PreviewBounds(renderers[0]);
+        foreach (var renderer in renderers) bounds.Encapsulate(PreviewBounds(renderer));
         if (usePointCloud && pointMaterial != null) AddPointCloud(renderers, bounds, layer);
         float aspect = output.rectTransform.rect.height > 0f
             ? Mathf.Max(0.1f, output.rectTransform.rect.width / output.rectTransform.rect.height) : 1f;
@@ -132,6 +132,32 @@ public sealed class BestiaryModelPreview : MonoBehaviour
         output.enabled = true;
         current = entry;
         return true;
+    }
+
+    // Imported skinned bounds may describe an animation's full movement rather
+    // than the static pose displayed here. Frame the actual baked geometry.
+    static Bounds PreviewBounds(Renderer renderer)
+    {
+        Mesh baked = null;
+        try
+        {
+            Bounds local;
+            if (renderer is SkinnedMeshRenderer skin)
+            {
+                baked = new Mesh();
+                skin.BakeMesh(baked);
+                baked.RecalculateBounds();
+                local = baked.bounds;
+                skin.localBounds = local;
+            }
+            else local = renderer.GetComponent<MeshFilter>().sharedMesh.bounds;
+            var world = new Bounds(renderer.transform.TransformPoint(local.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+                world.Encapsulate(renderer.transform.TransformPoint(local.center + Vector3.Scale(local.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+            return world;
+        }
+        finally { if (baked != null) Destroy(baked); }
     }
 
     static bool VisibleInPrefab(Transform node, Transform root)

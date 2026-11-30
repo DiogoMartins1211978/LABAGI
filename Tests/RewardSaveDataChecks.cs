@@ -40,7 +40,18 @@ static class RewardSaveDataChecks
             roomId = "R07", prefabKey = "Treasure_02", claimed = false,
             localRotation = new Quaternion(0, 0, 0, 1)
         });
+        data.health.maximum = 30; data.health.current = 19; data.health.shield = 7;
         var restored = SaveGameData.Parse(Json(data));
+        Check(restored.health.maximum == 30 && restored.health.current == 19 && restored.health.shield == 7,
+            "Health upgrades, current health and shield must round-trip.");
+        data.health.current = 31;
+        Reject(() => SaveGameData.Parse(Json(data)), "Health cannot exceed its saved maximum.");
+        data.health.current = 19;
+        data.health.shield = -1;
+        Reject(() => SaveGameData.Parse(Json(data)), "Negative shield must be rejected.");
+        data.health.shield = 7;
+        Reject(() => SaveGameData.Parse(Json(data).Replace("\"health\":", "\"missingHealth\":")), "New saves require health metadata.");
+
         Check(restored.treasures.Count == 2 && restored.treasures[0].claimed && !restored.treasures[1].claimed,
             "Claimed and unclaimed chests must remain independent.");
         Check(restored.treasures[0].prefabKey == "Treasure_01" && restored.treasures[0].cardId == "card.attack",

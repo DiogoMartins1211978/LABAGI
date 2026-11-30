@@ -8,6 +8,14 @@ public class PlayerHealth : MonoBehaviour
     private int currentHealth;
 
     public int CurrentHealth => currentHealth;
+    public void RestoreSavedHealth(int maximum, int health, int shield)
+    {
+        if (maximum <= 0 || health < 0 || health > maximum || shield < 0)
+            throw new System.ArgumentException("Invalid saved player health.");
+        maxHealth = maximum;
+        currentHealth = health;
+        CurrentShield = shield;
+    }
     public bool IsDead => currentHealth <= 0;
 
     [Header("Shield")]

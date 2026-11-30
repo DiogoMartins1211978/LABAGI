@@ -31,6 +31,11 @@ public class MultiplayerMenu : MonoBehaviour
     [SerializeField] private TMP_Text joinStatusText;
 
     private SessionManager sessionManager;
+    private bool busy;
+    private bool joined;
+
+    public TMP_InputField SessionCodeInput => sessionCodeInput;
+    public Button ConfirmJoinButton => confirmJoinButton;
 
     private void Awake()
     {
@@ -76,6 +81,7 @@ public class MultiplayerMenu : MonoBehaviour
             return;
         }
 
+        sessionManager.PlayerCountChanged -= UpdatePlayerCount;
         sessionManager.PlayerCountChanged += UpdatePlayerCount;
 
         Debug.Log("[MultiplayerMenu] SessionManager successfully connected!");
@@ -96,6 +102,7 @@ public class MultiplayerMenu : MonoBehaviour
 
     private void OpenHostPanel()
     {
+        if (busy) return;
         ShowPanel(hostGamePanel);
 
         sessionCodeText.text = "Creating session...";
@@ -119,19 +126,25 @@ public class MultiplayerMenu : MonoBehaviour
 
         try
         {
+            SetBusy(true);
             string code = await sessionManager.CreateHostSessionAsync();
-
+            if (this == null) return;
             sessionCodeText.text = code;
-            playerNumberText.text = "Players: 1 / 2";
-            hostStatusText.text = "Waiting for another player...";
-
-            UpdatePlayerCount(1);
+            UpdatePlayerCount(sessionManager.PlayerCount);
+            if (hostGamePanel.activeInHierarchy)
+            {
+                var narration = FindAnyObjectByType<MenuNarration>();
+                if (narration != null)
+                    narration.Speak("Session created. Your join code is: "
+                        + string.Join(". ", code.ToCharArray()) + ". Waiting for another player.");
+            }
         }
         catch (Exception e)
         {
             Debug.LogException(e);
-            hostStatusText.text = "Could not create session: " + e.Message;
+            if (this != null) hostStatusText.text = "Could not create session: " + e.Message;
         }
+        finally { if (this != null) SetBusy(false); }
     }
 
     private void UpdatePlayerCount(int count)
@@ -141,17 +154,18 @@ public class MultiplayerMenu : MonoBehaviour
 
         if (hostStatusText != null)
         {
-            hostStatusText.text = count >= 2
+            hostStatusText.text = sessionManager != null && sessionManager.CanStartGame
                 ? "Player connected! You can start the game."
-                : "Waiting for another player...";
+                : count >= 2 ? "Connecting the second player..." : "Waiting for another player...";
         }
 
         if (startGameButton != null)
-            startGameButton.interactable = count >= 2;
+            startGameButton.interactable = !busy && sessionManager != null && sessionManager.CanStartGame;
     }
 
     private void StartGame()
     {
+        if (busy || sessionManager == null || !sessionManager.CanStartGame) return;
         startGameButton.interactable = false;
         hostStatusText.text = "Starting game...";
 
@@ -160,6 +174,7 @@ public class MultiplayerMenu : MonoBehaviour
 
     private async void JoinGame()
     {
+        if (busy || joined) return;
         sessionManager = SessionManager.Instance;
 
         if (sessionManager == null)
@@ -178,7 +193,7 @@ public class MultiplayerMenu : MonoBehaviour
             return;
         }
 
-        confirmJoinButton.interactable = false;
+        SetBusy(true);
         joinStatusText.text = "Joining session...";
 
         try
@@ -186,18 +201,19 @@ public class MultiplayerMenu : MonoBehaviour
             Debug.Log("[MultiplayerMenu] Calling JoinSessionAsync...");
 
             await sessionManager.JoinSessionAsync(code);
-
+            if (this == null) return;
+            joined = true;
             Debug.Log("[MultiplayerMenu] Successfully joined session!");
             joinStatusText.text = "Joined! Waiting for the host to start...";
         }
         catch (Exception e)
         {
             Debug.LogException(e);
-            joinStatusText.text = "Could not join: " + e.Message;
+            if (this != null) joinStatusText.text = "Could not join: " + e.Message;
         }
         finally
         {
-            confirmJoinButton.interactable = true;
+            if (this != null) SetBusy(false);
         }
     }
 
@@ -206,9 +222,24 @@ public class MultiplayerMenu : MonoBehaviour
         ShowPanel(mainMenuPanel);
     }
 
-    private void BackToMultiplayer()
+    private async void BackToMultiplayer()
     {
-        ShowPanel(multiplayerPanel);
+        if (busy) return;
+        SetBusy(true);
+        try
+        {
+            if (sessionManager != null) await sessionManager.LeaveSessionAsync();
+        }
+        catch (Exception e) { Debug.LogException(e); }
+        finally
+        {
+            if (this != null)
+            {
+                joined = false;
+                SetBusy(false);
+                ShowPanel(multiplayerPanel);
+            }
+        }
     }
 
     private void OnDestroy()
@@ -240,6 +271,7 @@ public class MultiplayerMenu : MonoBehaviour
 
     private void OpenJoinPanel()
     {
+        if (busy) return;
         ShowPanel(joinGamePanel);
         sessionCodeInput.text = "";
         joinStatusText.text = "Enter your friend's session code.";
@@ -254,7 +286,17 @@ public class MultiplayerMenu : MonoBehaviour
     private void UpdateJoinButtonState()
     {
         if (confirmJoinButton == null || sessionCodeInput == null) return;
-        confirmJoinButton.interactable = !string.IsNullOrWhiteSpace(sessionCodeInput.text);
+        confirmJoinButton.interactable = !busy && !joined && !string.IsNullOrWhiteSpace(sessionCodeInput.text);
+    }
+
+    void SetBusy(bool value)
+    {
+        busy = value;
+        hostBackButton.interactable = joinBackButton.interactable = !value;
+        hostButton.interactable = joinButton.interactable = !value;
+        sessionCodeInput.interactable = !value && !joined;
+        startGameButton.interactable = !value && sessionManager != null && sessionManager.CanStartGame;
+        UpdateJoinButtonState();
     }
 
 }

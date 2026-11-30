@@ -28,6 +28,13 @@ public class SessionManager : MonoBehaviour
     private Task initializationTask;
     private ISession currentSession;
     private bool isLoadingGameplay;
+    private NetworkManager subscribedNetwork;
+    private Task leavingTask;
+
+    public int PlayerCount => currentSession != null ? currentSession.PlayerCount : 0;
+    public bool CanStartGame => currentSession != null && currentSession.IsHost &&
+        subscribedNetwork != null && subscribedNetwork.IsHost &&
+        subscribedNetwork.ConnectedClientsIds.Count >= 2 && PlayerCount >= 2 && !isLoadingGameplay;
 
     private void Awake()
     {
@@ -85,6 +92,13 @@ public class SessionManager : MonoBehaviour
 
         // Keep the NetworkManager alive when NGO changes scenes.
         DontDestroyOnLoad(NetworkManager.Singleton.gameObject);
+        if (subscribedNetwork != NetworkManager.Singleton)
+        {
+            UnsubscribeNetwork();
+            subscribedNetwork = NetworkManager.Singleton;
+            subscribedNetwork.OnClientConnectedCallback += OnNetworkPlayerChanged;
+            subscribedNetwork.OnClientDisconnectCallback += OnNetworkPlayerChanged;
+        }
     }
 
     public async Task<string> CreateHostSessionAsync()
@@ -105,6 +119,7 @@ public class SessionManager : MonoBehaviour
 
         currentSession = await MultiplayerService.Instance.CreateSessionAsync(options);
         currentSession.PlayerJoined += OnPlayerJoined;
+        currentSession.PlayerHasLeft += OnPlayerJoined;
         isLoadingGameplay = false;
         PlayerCountChanged?.Invoke(currentSession.PlayerCount);
         return currentSession.Code;
@@ -127,6 +142,8 @@ public class SessionManager : MonoBehaviour
         currentSession =
             await MultiplayerService.Instance.JoinSessionByCodeAsync(
                 joinCode.Trim().ToUpperInvariant());
+        currentSession.PlayerJoined += OnPlayerJoined;
+        currentSession.PlayerHasLeft += OnPlayerJoined;
 
         Debug.Log($"[SessionManager] Joined session: {currentSession.Id}");
         Debug.Log("[SessionManager] Waiting for the host to start the game...");
@@ -144,39 +161,6 @@ public class SessionManager : MonoBehaviour
         PlayerCountChanged?.Invoke(currentSession.PlayerCount);
     }
 
-    //private void LoadGameplayScene()
-    //{
-    //    if (isLoadingGameplay)
-    //        return;
-
-    //    if (NetworkManager.Singleton == null)
-    //    {
-    //        Debug.LogError("[SessionManager] NetworkManager is missing.");
-    //        return;
-    //    }
-
-    //    if (NetworkManager.Singleton.SceneManager == null)
-    //    {
-    //        Debug.LogError(
-    //            "[SessionManager] NGO Scene Management is unavailable. Check NetworkManager settings.");
-    //        return;
-    //    }
-
-    //    isLoadingGameplay = true;
-
-    //    Debug.Log($"[SessionManager] Both players connected. Loading {gameplayScene}...");
-
-    //    var status = NetworkManager.Singleton.SceneManager.LoadScene(
-    //        gameplayScene,
-    //        LoadSceneMode.Single);
-
-    //    if (status != SceneEventProgressStatus.Started)
-    //    {
-    //        isLoadingGameplay = false;
-    //        Debug.LogError($"[SessionManager] Scene load failed to start: {status}");
-    //    }
-    //}
-
     public void StartGame()
     {
         if (currentSession == null || !currentSession.IsHost)
@@ -185,7 +169,7 @@ public class SessionManager : MonoBehaviour
             return;
         }
 
-        if (currentSession.PlayerCount < 2)
+        if (!CanStartGame)
         {
             Debug.LogWarning("[SessionManager] Waiting for another player.");
             return;
@@ -202,6 +186,12 @@ public class SessionManager : MonoBehaviour
         }
 
         isLoadingGameplay = true;
+        // Multiplayer is a separate run; it must never consume a pending
+        // single-player load or write into the last selected save slot.
+        SaveGames.ActiveSlot = 0;
+        SaveGames.LaunchPending = false;
+        SaveGames.PendingLoad = null;
+        Time.timeScale = 1f;
 
         var status = NetworkManager.Singleton.SceneManager.LoadScene(
             gameplayScene,
@@ -212,5 +202,53 @@ public class SessionManager : MonoBehaviour
             isLoadingGameplay = false;
             Debug.LogError($"[SessionManager] Scene load failed: {status}");
         }
+    }
+
+    void OnNetworkPlayerChanged(ulong _) => PlayerCountChanged?.Invoke(PlayerCount);
+
+    public Task LeaveSessionAsync()
+    {
+        if (leavingTask != null && !leavingTask.IsCompleted) return leavingTask;
+        leavingTask = LeaveSessionCore();
+        return leavingTask;
+    }
+
+    async Task LeaveSessionCore()
+    {
+        var departing = currentSession;
+        currentSession = null;
+        isLoadingGameplay = false;
+        if (departing != null)
+        {
+            departing.PlayerJoined -= OnPlayerJoined;
+            departing.PlayerHasLeft -= OnPlayerJoined;
+        }
+        try { if (departing != null) await departing.LeaveAsync(); }
+        finally
+        {
+            if (subscribedNetwork != null && subscribedNetwork.IsListening) subscribedNetwork.Shutdown();
+            UnsubscribeNetwork();
+            PlayerCountChanged?.Invoke(0);
+        }
+    }
+
+    void UnsubscribeNetwork()
+    {
+        if (subscribedNetwork == null) return;
+        subscribedNetwork.OnClientConnectedCallback -= OnNetworkPlayerChanged;
+        subscribedNetwork.OnClientDisconnectCallback -= OnNetworkPlayerChanged;
+        subscribedNetwork = null;
+    }
+
+    void OnDestroy()
+    {
+        if (Instance != this) return;
+        if (currentSession != null)
+        {
+            currentSession.PlayerJoined -= OnPlayerJoined;
+            currentSession.PlayerHasLeft -= OnPlayerJoined;
+        }
+        UnsubscribeNetwork();
+        Instance = null;
     }
 }

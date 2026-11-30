@@ -70,8 +70,7 @@ public class CardData : ScriptableObject
 
     public virtual void OnPlay(PlayerHealth player, Enemy target, int currentLevel = 1)
     {
-        if (cardSound != null)
-            PlayCardFeedback(null, currentLevel);
+        PlayCardFeedback(null, currentLevel);
 
         ApplyEffects(player, target, currentLevel);
     }
@@ -128,6 +127,11 @@ public class CardData : ScriptableObject
 
     public void PlayCardFeedback(Transform soundOrigin = null, int currentLevel = 1, float volumeMultiplier = 1f)
     {
+        if (cardSound == null)
+        {
+            Debug.LogWarning("[Card Audio] Missing cardSound on " + displayName, this);
+            if (shinySound == null || currentLevel <= 1) return;
+        }
         Vector3 position;
 
         if (soundOrigin != null)
@@ -136,8 +140,15 @@ public class CardData : ScriptableObject
         }
         else
         {
-            GameObject player = GameObject.FindGameObjectWithTag("Player");
-            position = player != null ? player.transform.position : Vector3.zero;
+            // Local feedback belongs at the listener, not a stationary manager
+            // or world origin. The shared scene need not have a Player tag,
+            // and VR can place the tracked head away from the legacy body.
+            AudioListener listener = null;
+            foreach (var candidate in Object.FindObjectsByType<AudioListener>(FindObjectsInactive.Exclude))
+                if (candidate.isActiveAndEnabled) { listener = candidate; break; }
+            GameObject player = listener == null ? GameObject.FindGameObjectWithTag("Player") : null;
+            position = listener != null ? listener.transform.position
+                : player != null ? player.transform.position : Vector3.zero;
         }
 
         GameObject audioHost = new GameObject($"CardAudio_{displayName}");
@@ -145,13 +156,30 @@ public class CardData : ScriptableObject
 
         AudioSource source = audioHost.AddComponent<AudioSource>();
 
-        source.spatialBlend = 1f;
+        // Local card feedback is a player cue, not a world emitter. Explicit
+        // origins (other players, enemies, rewards) retain spatial playback.
+        source.spatialBlend = soundOrigin != null ? 1f : 0f;
+        source.playOnAwake = false;
         source.rolloffMode = AudioRolloffMode.Linear;
         source.outputAudioMixerGroup = cardAudioGroup;
 
         source.volume = Mathf.Clamp01(volumeMultiplier);
+        LogAudioState(source);
 
         audioHost.AddComponent<CardAudioPlayer>()
             .PlaySequence(source, cardSound, shinySound, currentLevel);
+    }
+
+    [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+    void LogAudioState(AudioSource source)
+    {
+        float cardsDb = 0, masterDb = 0;
+        var mixer = cardAudioGroup != null ? cardAudioGroup.audioMixer : null;
+        if (mixer != null) { mixer.GetFloat("CardsVolume", out cardsDb); mixer.GetFloat("MasterVolume", out masterDb); }
+        Debug.Log("[Card Audio] " + displayName + "; clip=" + (cardSound != null ? cardSound.name : "MISSING")
+            + "; state=" + (cardSound != null ? cardSound.loadState.ToString() : "none")
+            + "; spatial=" + source.spatialBlend + "; sourceVolume=" + source.volume
+            + "; cardsDb=" + cardsDb + "; masterDb=" + masterDb
+            + "; listenerVolume=" + AudioListener.volume + "; listenerPaused=" + AudioListener.pause, this);
     }
 }

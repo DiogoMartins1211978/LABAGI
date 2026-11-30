@@ -15,6 +15,7 @@ public sealed class VRRuntimeSession : MonoBehaviour
     XROrigin origin;
     XRManagerSettings manager;
     bool initializing, ownsLoader;
+    Coroutine menuRoutine;
 
     public static VRRuntimeSession GetOrCreate()
     {
@@ -86,7 +87,7 @@ public sealed class VRRuntimeSession : MonoBehaviour
     void SceneLoaded(Scene scene, LoadSceneMode mode)
     {
         StartCoroutine(RestoreRigInput(scene));
-        if (scene.name == "Main Menu" && origin != null) StartCoroutine(ShowMenu(scene));
+        if (scene.name == "Main Menu" && origin != null) OpenMainMenu(scene);
     }
 
     IEnumerator RestoreRigInput(Scene scene)
@@ -115,12 +116,37 @@ public sealed class VRRuntimeSession : MonoBehaviour
             + "; local head height=" + origin.CameraInOriginSpaceHeight.ToString("F2"), this);
     }
 
+    public void OpenMainMenu(Scene scene)
+    {
+        if (menuRoutine != null) StopCoroutine(menuRoutine);
+        menuRoutine = StartCoroutine(ShowMenu(scene));
+    }
+
     IEnumerator ShowMenu(Scene scene)
     {
         Time.timeScale = 1;
+        // On a cold launch XR and the first tracked head pose arrive after
+        // sceneLoaded. Place the menu after that pose, rather than at floor level.
+        yield return null;
+        yield return null;
+        float deadline = Time.realtimeSinceStartup + 8f;
+        while (initializing || !HeadTracked())
+        {
+            if (SceneManager.GetActiveScene() != scene || Time.realtimeSinceStartup >= deadline) break;
+            yield return null;
+        }
+        menuRoutine = null;
+        if (!scene.isLoaded || SceneManager.GetActiveScene() != scene || origin == null) yield break;
+        foreach (var root in scene.GetRootGameObjects())
+            if (root.GetComponentInChildren<VRMainMenuAdapter>(true) != null) yield break;
         var adapter = new GameObject("VR Main Menu Adapter").AddComponent<VRMainMenuAdapter>();
         adapter.Initialize(scene, origin.Camera);
-        yield return null;
+    }
+
+    static bool HeadTracked()
+    {
+        var device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+        return device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool tracked) && tracked;
     }
 
     void OnDestroy()

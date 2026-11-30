@@ -104,7 +104,10 @@ public sealed class VRCombatCards : MonoBehaviour
 
     void RefreshPanel()
     {
-        status.text = (health.IsDead ? "Player defeated" : cards.IsPlayerTurn ? "Your turn" : "Enemy turn")
+        var network = NetworkCombatManager.Instance;
+        bool waitingForPlayer = network != null && network.IsLocalPlayerInMultiplayerCombat && !network.IsLocalEnemyTurn;
+        status.text = (health.IsDead ? "Player defeated" : cards.IsPlayerTurn ? "Your turn"
+            : waitingForPlayer ? "Waiting for other player" : "Enemy turn")
             + " | Health " + health.CurrentHealth + "/" + health.maxHealth + " | Shield " + health.CurrentShield
             + "\nRight stick: choose card     Right trigger: play";
         for (int i = 0; i < frames.Length; i++)

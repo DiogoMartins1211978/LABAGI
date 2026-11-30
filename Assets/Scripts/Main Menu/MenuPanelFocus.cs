@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 public class MenuPanelFocus : MonoBehaviour
@@ -29,6 +30,7 @@ public class MenuPanelFocus : MonoBehaviour
 
     void OnEnable()
     {
+        KeepBackgroundFocus();
         StartCoroutine(RestoreSelection());
     }
 
@@ -38,6 +40,8 @@ public class MenuPanelFocus : MonoBehaviour
 
         if (EventSystem.current == null)
             yield break;
+
+        KeepBackgroundFocus();
 
         Selectable target = CanSelect(lastSelected)
             ? lastSelected
@@ -52,6 +56,7 @@ public class MenuPanelFocus : MonoBehaviour
 
     void Update()
     {
+        RecoverNavigationFocus();
         RememberSelection();
 
         if (ControlRemapping.BlocksMenuBack || PauseMenuController.OpenedThisFrame)
@@ -88,6 +93,38 @@ public class MenuPanelFocus : MonoBehaviour
         lastBackFrame = Time.frameCount;
         MenuSfx.Back();
         backButton.onClick.Invoke();
+    }
+
+    static void KeepBackgroundFocus()
+    {
+        var events = EventSystem.current;
+        if (events != null && events.TryGetComponent<InputSystemUIInputModule>(out var module))
+            module.deselectOnBackgroundClick = false;
+    }
+
+    void RecoverNavigationFocus()
+    {
+        var events = EventSystem.current;
+        if (events == null || ControlRemapping.BlocksMenuBack || PauseMenuController.OpenedThisFrame) return;
+        // Leave valid focus alone, including dropdowns created outside this panel.
+        var selected = events.currentSelectedGameObject;
+        if (selected != null && selected.activeInHierarchy)
+        {
+            var current = selected.GetComponent<Selectable>();
+            if (current == null || CanSelect(current)) return;
+        }
+        var keyboard = Keyboard.current;
+        var pad = Gamepad.current;
+        bool navigating = keyboard != null && (keyboard.upArrowKey.wasPressedThisFrame || keyboard.downArrowKey.wasPressedThisFrame
+            || keyboard.leftArrowKey.wasPressedThisFrame || keyboard.rightArrowKey.wasPressedThisFrame
+            || keyboard.wKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame
+            || keyboard.sKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame
+            || keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame);
+        navigating |= pad != null && (pad.dpad.ReadValue().sqrMagnitude > .25f || pad.leftStick.ReadValue().sqrMagnitude > .36f
+            || pad.buttonSouth.wasPressedThisFrame);
+        if (!navigating) return;
+        var target = CanSelect(lastSelected) ? lastSelected : firstSelected;
+        if (CanSelect(target) && target.transform.IsChildOf(transform)) target.Select();
     }
 
     void LateUpdate()

@@ -28,9 +28,35 @@ public class BestiaryArtworkWindow : EditorWindow
         var window = GetWindow<BestiaryArtworkWindow>("Bestiary Artwork");
         window.minSize = new Vector2(580f, 480f);
         if (window.enemyPrefab == null)
-            window.enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Enemies/LowPolySnake1.prefab");
+            window.enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Enemies/Snake.prefab");
         if (window.entry == null)
             window.entry = AssetDatabase.LoadAssetAtPath<BestiaryEntry>("Assets/Bestiary/Entries/SnakeEntry.asset");
+    }
+
+    [MenuItem("Tools/Bestiary/Capture Missing Entry Artwork")]
+    static void CaptureMissingEntries()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        var capture = CreateInstance<BestiaryArtworkWindow>();
+        int count = 0;
+        try
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:BestiaryEntry"))
+            {
+                capture.entry = AssetDatabase.LoadAssetAtPath<BestiaryEntry>(AssetDatabase.GUIDToAssetPath(guid));
+                if (capture.entry.modelPrefab == null || (capture.entry.portrait != null && capture.entry.silhouette != null)) continue;
+                capture.enemyPrefab = capture.entry.modelPrefab;
+                capture.ClearPreviews();
+                capture.portrait = capture.Capture(false);
+                capture.silhouette = capture.Capture(true);
+                capture.SaveSprites();
+                if (capture.entry.portrait == null || capture.entry.silhouette == null)
+                    throw new InvalidOperationException("Could not save artwork for " + capture.entry.name);
+                count++;
+            }
+            Debug.Log("[Bestiary] Captured missing artwork for " + count + " entries.");
+        }
+        finally { DestroyImmediate(capture); }
     }
 
     void OnGUI()

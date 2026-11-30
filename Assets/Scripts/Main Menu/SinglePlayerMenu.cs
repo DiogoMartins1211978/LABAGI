@@ -43,6 +43,11 @@ public sealed class SinglePlayerMenu : MonoBehaviour
     // Runtime-only preview mode: use the existing UI without writing a slot
     // before VR gameplay has a working save/load integration.
     public void ConfigureUnsavedPreview(Action launch) => launchPreview = launch;
+    public void ConfigureGameplayScene(string scene)
+    {
+        gameplayScene = scene;
+        launchPreview = null;
+    }
 
     void Awake()
     {

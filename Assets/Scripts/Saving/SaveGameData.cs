@@ -5,7 +5,7 @@ using UnityEngine;
 [Serializable]
 public sealed class SaveGameData
 {
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
     public int version = CurrentVersion;
     public int slot;
     public string savedUtc;
@@ -13,6 +13,22 @@ public sealed class SaveGameData
     public string layoutHash;
     public string roomId;
     public Quaternion cameraLocalRotation;
+    public SavedHealth health = new SavedHealth();
+
+    [Serializable]
+    public sealed class SavedHealth
+    {
+        public int maximum = 20;
+        public int current = 20;
+        public int shield;
+    }
+
+    public void ValidateHealth()
+    {
+        if (version >= 6 && (health == null || health.maximum <= 0 || health.maximum > 1000000
+            || health.current < 0 || health.current > health.maximum || health.shield < 0 || health.shield > 1000000))
+            throw new FormatException("Invalid saved player health.");
+    }
     public List<string> collection = new List<string>();
     public List<string> deck = new List<string>();
     public List<SavedEnemy> enemies = new List<SavedEnemy>();
@@ -60,6 +76,9 @@ public sealed class SaveGameData
         if (data == null) throw new FormatException("Invalid save file.");
         if (data.version < 1 || data.version > CurrentVersion)
             throw new NotSupportedException("Unsupported save format version. This slot was left unchanged.");
+        if (data.version >= 6 && !json.Contains("\"health\""))
+            throw new FormatException("Missing saved player health.");
+        data.ValidateHealth();
         if (data.slot < 1 || data.slot > 3 || string.IsNullOrWhiteSpace(data.scene)
             || string.IsNullOrWhiteSpace(data.layoutHash) || string.IsNullOrWhiteSpace(data.roomId)
             || !DateTime.TryParse(data.savedUtc, System.Globalization.CultureInfo.InvariantCulture,

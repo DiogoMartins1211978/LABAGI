@@ -23,6 +23,10 @@ public sealed class SaveGameSession : MonoBehaviour
     public event Action Saved;
     public event Action<string> Failed;
     bool ready;
+    PlayerHealth health;
+    Unity.XR.CoreUtils.XROrigin vrOrigin;
+
+    public void ConfigureVR(Unity.XR.CoreUtils.XROrigin origin) => vrOrigin = origin;
     readonly Dictionary<string, CardData> cardsById = new Dictionary<string, CardData>(StringComparer.Ordinal);
     readonly Dictionary<CardData, string> idsByCard = new Dictionary<CardData, string>();
 
@@ -70,7 +74,9 @@ public sealed class SaveGameSession : MonoBehaviour
         if (bestiary == null) bestiary = FindAnyObjectByType<BestiaryDiscovery>();
         if (lidar == null) lidar = FindAnyObjectByType<LiDARScanner>();
         if (rewards == null) rewards = FindAnyObjectByType<RewardController>();
-        if (dungeon == null || player == null || cards == null || look == null || combat == null || cardCatalog == null || bestiary == null || lidar == null)
+        if (health == null) health = player != null ? player.GetComponent<PlayerHealth>() : null;
+        if (health == null) health = FindAnyObjectByType<PlayerHealth>();
+        if (dungeon == null || player == null || cards == null || (look == null && vrOrigin == null) || combat == null || cardCatalog == null || bestiary == null || lidar == null)
             throw new InvalidOperationException("Assign Dungeon, Player, Cards, Look, Combat, Card Catalog, Bestiary and LiDAR on SaveGameSession.");
         foreach (var entry in cardCatalog.entries)
         {
@@ -95,7 +101,10 @@ public sealed class SaveGameSession : MonoBehaviour
             scene = SceneManager.GetActiveScene().name,
             layoutHash = dungeon.LayoutHash,
             roomId = dungeon.GetRoomId(player.CurrentRoom),
-            cameraLocalRotation = look.transform.localRotation,
+            cameraLocalRotation = vrOrigin != null ? vrOrigin.transform.rotation : look.transform.localRotation,
+            health = health != null ? new SaveGameData.SavedHealth
+                { maximum = health.maxHealth, current = health.CurrentHealth, shield = health.CurrentShield }
+                : throw new InvalidOperationException("The player health component is missing."),
             collection = Encode(cards.collection),
             deck = Encode(cards.deck),
             bestiaryIds = bestiary.CaptureDiscoveries(),
@@ -189,6 +198,8 @@ public sealed class SaveGameSession : MonoBehaviour
 
     void Validate(SaveGameData data)
     {
+        data.ValidateHealth();
+        if (data.version >= 6 && health == null) throw new InvalidOperationException("The player health component is missing.");
         ValidateTreasures(data);
         lidar.ValidateRoomScans(data.lidarRooms, dungeon);
         if (data.layoutHash != dungeon.LayoutHash)
@@ -266,7 +277,9 @@ public sealed class SaveGameSession : MonoBehaviour
         }
         cards.EnterExploration();
         player.InitializePlayer(dungeon.Rooms[data.roomId]);
-        look.RestoreSavedRotation(data.cameraLocalRotation);
+        if (data.version >= 6) health.RestoreSavedHealth(data.health.maximum, data.health.current, data.health.shield);
+        if (vrOrigin != null) vrOrigin.transform.rotation = Quaternion.Euler(0, data.cameraLocalRotation.eulerAngles.y, 0);
+        else look.RestoreSavedRotation(data.cameraLocalRotation);
         lidar.RestoreRoomScans(data.lidarRooms, dungeon);
     }
 
@@ -274,6 +287,8 @@ public sealed class SaveGameSession : MonoBehaviour
     {
         try
         {
+            if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+                throw new InvalidOperationException("Saving is available in Single Player only.");
             if (!ready || SaveGames.ActiveSlot == 0)
                 throw new InvalidOperationException("Start or continue a save slot first.");
             var data = Capture(SaveGames.ActiveSlot);
@@ -289,7 +304,9 @@ public sealed class SaveGameSession : MonoBehaviour
     public bool CanSave(out string reason)
     {
         reason = null;
-        if (!ready || SaveGames.ActiveSlot == 0)
+        if (Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsListening)
+            reason = "Saving is available in Single Player only.";
+        else if (!ready || SaveGames.ActiveSlot == 0)
             reason = "No active save slot. Start or continue a game from Single Player first.";
         else if (combat == null || player == null || cards == null)
             reason = "The save system is not ready.";

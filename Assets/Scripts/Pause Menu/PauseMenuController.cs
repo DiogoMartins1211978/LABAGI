@@ -124,7 +124,9 @@ public class PauseMenuController : MonoBehaviour
         ownsPause = IsPaused = true;
         activeOverlay = overlay;
         openedFrame = Time.frameCount;
-        Time.timeScale = 0f;
+        // A local menu must not freeze the host's simulation for both players.
+        Time.timeScale = Unity.Netcode.NetworkManager.Singleton != null &&
+            Unity.Netcode.NetworkManager.Singleton.IsListening ? previousTimeScale : 0f;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         overlay.transform.SetAsLastSibling();
@@ -179,7 +181,7 @@ public class PauseMenuController : MonoBehaviour
     }
 
     // Wire this only when the Main Menu button/confirmation flow is ready.
-    public void ReturnToMainMenu()
+    public async void ReturnToMainMenu()
     {
         if (changingScene) return;
         if (!Application.CanStreamedLevelBeLoaded(mainMenuScene))
@@ -197,7 +199,13 @@ public class PauseMenuController : MonoBehaviour
         Time.timeScale = 1f;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
-        SceneManager.LoadSceneAsync(mainMenuScene);
+        if (SessionManager.Instance != null)
+        {
+            try { await SessionManager.Instance.LeaveSessionAsync(); }
+            catch (System.Exception e) { Debug.LogException(e); }
+        }
+        if (this == null) return;
+        _ = SceneManager.LoadSceneAsync(mainMenuScene);
     }
 
     void RestoreState()

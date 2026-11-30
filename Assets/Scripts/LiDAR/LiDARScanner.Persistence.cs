@@ -32,6 +32,9 @@ public partial class LiDARScanner
 
             for (int i = 0; i < data.Positions.Count; i++)
             {
+                // RemoveEnemyDots retires buffer slots rather than deleting
+                // them. These invisible entries are not persistent geometry.
+                if (data.PointSizes[i] == 0f && data.Positions[i] == HiddenPosition) continue;
                 animatedPoints.TryGetValue(i, out var attachment);
                 if (attachment != null && (attachment.Enemy == null || attachment.Enemy.Resolved)) continue;
                 if (attachment != null && attachment.Enemy != pair.Key.enemy)

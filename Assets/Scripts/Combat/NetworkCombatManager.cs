@@ -31,6 +31,7 @@ public class NetworkCombatManager : NetworkBehaviour
 
     public ulong LocalCombatTargetClientId { get; private set; }
     public bool IsLocalPlayerInMultiplayerCombat => IsSpawned && hasLocalCombatRoom;
+    public bool IsLocalEnemyTurn { get; private set; }
 
     public bool IsRoomLocked(string roomId)
     {
@@ -449,6 +450,7 @@ public class NetworkCombatManager : NetworkBehaviour
 
         localCombatRoom = roomId;
         hasLocalCombatRoom = true;
+        IsLocalEnemyTurn = false;
 
         MultiplayerCombatStarted?.Invoke(roomId.ToString());
     }
@@ -783,6 +785,8 @@ public class NetworkCombatManager : NetworkBehaviour
         bool isTarget = NetworkManager.LocalClientId == targetClientId;
         float volume = isTarget ? 1f : 0.5f;
 
+        IsLocalEnemyTurn = true;
+
         Action finishedCallback = null;
 
         // Only the host controls the next multiplayer round.
@@ -887,6 +891,7 @@ public class NetworkCombatManager : NetworkBehaviour
 
         bool isTarget = NetworkManager.LocalClientId == targetClientId;
         enemy.AnnounceNextAttack(isTarget ? 1f : 0.5f);
+        IsLocalEnemyTurn = false;
 
         CardSystem cards = FindAnyObjectByType<CardSystem>();
 
