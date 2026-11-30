@@ -11,6 +11,7 @@ public class CameraController : MonoBehaviour
     public float keyboardLookSpeed = 90f;
 
     private InputAction keyboardLook;
+    private AndroidTouchControls touchControls;
 
     [Tooltip("Maximum vertical angle (45 degrees up and 45 degrees down)")]
     public float maxVerticalAngle = 20f;
@@ -20,6 +21,8 @@ public class CameraController : MonoBehaviour
 
     void Start()
     {
+        if (AndroidTouchControls.IsPhone)
+            touchControls = GetComponent<AndroidTouchControls>() ?? gameObject.AddComponent<AndroidTouchControls>();
         keyboardLook = InputSystem.actions?.FindAction("Player/KeyboardLook");
         keyboardLook?.Enable();
         Vector3 angles = transform.localEulerAngles;
@@ -30,9 +33,10 @@ public class CameraController : MonoBehaviour
     void Update()
     {
         if (PauseMenuController.BlocksGameplayInput) return;
-        Vector2 mouseDelta = Mouse.current != null
+        Vector2 mouseDelta = AndroidTouchControls.IsPhone ? (touchControls != null ? touchControls.LookDelta : Vector2.zero)
+            : Mouse.current != null
             ? Mouse.current.delta.ReadValue() * sensitivity : Vector2.zero;
-        Vector2 keyDelta = keyboardLook != null ? keyboardLook.ReadValue<Vector2>() : Vector2.zero;
+        Vector2 keyDelta = !AndroidTouchControls.IsPhone && keyboardLook != null ? keyboardLook.ReadValue<Vector2>() : Vector2.zero;
         mouseDelta += keyDelta * keyboardLookSpeed * Time.deltaTime;
 
         horizontalRotation += mouseDelta.x;

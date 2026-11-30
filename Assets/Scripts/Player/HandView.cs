@@ -46,6 +46,40 @@ public class HandView : MonoBehaviour
 
     readonly List<CardView> views = new List<CardView>();
     readonly HashSet<CardView> animating = new HashSet<CardView>();
+    CardView touchSelectedCard;
+
+    public CardView PickTouchCard(Ray ray, Camera camera)
+    {
+        if (!isActiveAndEnabled || PauseMenuController.BlocksGameplayInput || cardSystem == null
+            || cardSystem.CurrentMode != CardSystem.Mode.Combat) return null;
+        CardView picked = null;
+        float nearest = float.PositiveInfinity;
+        foreach (var view in views)
+        {
+            if (view == null || !view.FaceUp || animating.Contains(view)) continue;
+            float distance = WorldTouchPicking.Distance(view.gameObject, ray, camera);
+            if (distance < nearest) { nearest = distance; picked = view; }
+        }
+        return picked;
+    }
+
+    public void TapCard(CardView view)
+    {
+        if (!isActiveAndEnabled || PauseMenuController.BlocksGameplayInput || cardSystem == null || view == null
+            || cardSystem.CurrentMode != CardSystem.Mode.Combat || animating.Contains(view)) return;
+        int index = views.IndexOf(view);
+        if (index < 0) return;
+        if (touchSelectedCard == view && cardSystem.SelectedIndex == index)
+        {
+            touchSelectedCard = null;
+            cardSystem.PlayIndexDirectly(index);
+        }
+        else
+        {
+            touchSelectedCard = view;
+            cardSystem.SetSelection(index);
+        }
+    }
 
     [Header("Card Appearance Audio")]
     [SerializeField] private AudioClip cardsAppearSound;
@@ -102,6 +136,7 @@ public class HandView : MonoBehaviour
 
     void Sync()
     {
+        touchSelectedCard = null;
         if (cardSystem == null) return;
 
         if (cardSystem.CurrentMode != CardSystem.Mode.Combat)
@@ -202,6 +237,7 @@ public class HandView : MonoBehaviour
 
     void Update()
     {
+        if (PauseMenuController.BlocksGameplayInput) touchSelectedCard = null;
         int count = views.Count;
         float follow = 1f - Mathf.Exp(-smooth * Time.deltaTime);
 

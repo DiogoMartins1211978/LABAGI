@@ -51,6 +51,7 @@ public class PlayerNodeMover : MonoBehaviour
     private bool ownsEnable;
     private bool moving;
     private bool inputArmed = true;
+    private AndroidTouchControls touchControls;
 
     void Awake()
     {
@@ -171,6 +172,12 @@ public class PlayerNodeMover : MonoBehaviour
 
     Vector2 ReadInput()
     {
+        if (AndroidTouchControls.IsPhone)
+        {
+            if (touchControls == null && GetLookTransform() != null)
+                touchControls = GetLookTransform().GetComponent<AndroidTouchControls>();
+            return touchControls != null ? touchControls.MoveDirection : Vector2.zero;
+        }
         Vector2 input = Vector2.zero;
 
         if (moveAction != null)

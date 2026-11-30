@@ -106,7 +106,34 @@ public class RewardController : MonoBehaviour
 
     private GameObject cardVisual;
     private GameObject heartVisual;
+    private GameObject touchSelectedReward;
     private CardData selectedCardReward;
+
+    public GameObject PickTouchReward(Ray ray)
+    {
+        if (!isActiveAndEnabled || !IsChoosingReward || PauseMenuController.BlocksGameplayInput) return null;
+        float cardDistance = WorldTouchPicking.Distance(cardVisual, ray, mainCamera);
+        float heartDistance = WorldTouchPicking.Distance(heartVisual, ray, mainCamera);
+        if (float.IsPositiveInfinity(Mathf.Min(cardDistance, heartDistance))) return null;
+        return cardDistance < heartDistance ? cardVisual : heartVisual;
+    }
+
+    public void TapReward(GameObject target)
+    {
+        if (!isActiveAndEnabled || !IsChoosingReward || PauseMenuController.BlocksGameplayInput || target == null) return;
+        if (target != cardVisual && target != heartVisual) return;
+        var choice = target == cardVisual ? RewardChoice.Card : RewardChoice.Heart;
+        if (touchSelectedReward == target && selectedReward == choice)
+        {
+            touchSelectedReward = null;
+            StartCoroutine(CollectSelectedReward());
+        }
+        else
+        {
+            touchSelectedReward = target;
+            SelectReward(choice);
+        }
+    }
 
     private Vector3 cardBaseScale;
     private Vector3 heartBaseScale;
@@ -163,7 +190,10 @@ public class RewardController : MonoBehaviour
     private void Update()
     {
         if (PauseMenuController.BlocksGameplayInput)
+        {
+            touchSelectedReward = null;
             return;
+        }
 
         switch (state)
         {
@@ -581,6 +611,7 @@ public class RewardController : MonoBehaviour
 
     private void ClearRewardVisuals()
     {
+        touchSelectedReward = null;
         if (cardVisual != null)
             Destroy(cardVisual);
 

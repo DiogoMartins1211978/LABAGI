@@ -9,7 +9,12 @@ public sealed class VRMainMenuStartup : MonoBehaviour
 
     void Awake()
     {
-        if (!VRPlatformGate.IsQuestBuild) { enabled = false; return; }
+        if (!VRPlatformGate.IsQuestBuild)
+        {
+            if (origin != null) origin.gameObject.SetActive(false);
+            enabled = false;
+            return;
+        }
         if (origin == null || origin.Camera == null)
         {
             Debug.LogError("[VR] Main menu startup needs an XR Origin and camera.", this);

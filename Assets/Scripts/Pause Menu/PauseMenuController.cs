@@ -53,6 +53,7 @@ public class PauseMenuController : MonoBehaviour
 
     void Start()
     {
+        if (AndroidTouchControls.IsPhone) Input.backButtonLeavesApp = false;
         if (pausePanel == null || resumeButton == null)
         {
             Debug.LogError("Pause Menu Controller: assign Pause Panel and Resume Button.", this);
@@ -83,6 +84,12 @@ public class PauseMenuController : MonoBehaviour
         }
         else if (ownsPause && activeOverlay == pausePanel && pausePanel.activeInHierarchy && (escape || start || back))
         {
+            if (AndroidTouchControls.IsPhone && escape)
+            {
+                changingScene = true;
+                Application.Quit();
+                return;
+            }
             // Submenus handle Back themselves while PausePanel is hidden.
             Resume();
         }
@@ -228,6 +235,9 @@ public class PauseMenuController : MonoBehaviour
 
     static bool AnyGameplayControlHeld()
     {
+        if (AndroidTouchControls.IsPhone && Touchscreen.current != null)
+            foreach (var touch in Touchscreen.current.touches)
+                if (touch.press.isPressed) return true;
         foreach (var device in InputSystem.devices)
             if (device is UnityEngine.InputSystem.XR.XRController)
                 foreach (var control in device.allControls)
