@@ -26,4 +26,9 @@ public class MainMenuActions : MonoBehaviour
         Application.Quit();
 #endif
     }
+
+    public void LoadGameEngine()
+    {
+        UnityEngine.SceneManagement.SceneManager.LoadScene("Game Engine");
+    }
 }
