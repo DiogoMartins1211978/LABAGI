@@ -113,7 +113,7 @@ public class BestiaryController : MonoBehaviour
     public void Toggle()
     {
         if (Time.unscaledTime < nextToggleTime || closing || (bookView != null && bookView.IsTransitioning)) return;
-        if (IsOpen && Section == BookSection.Bestiary) Close(); else OpenBestiary();
+        if (IsOpen) Close(); else OpenBestiary();
     }
 
     void ToggleClose()
@@ -202,7 +202,6 @@ public class BestiaryController : MonoBehaviour
         if (!IsOpen || closing) return;
         if (deckVisited && cards != null && cards.CurrentMode != CardSystem.Mode.Combat && cards.deck.Count < cards.minDeckRequired)
         {
-            if (vrPresentation && deckUI != null) deckUI.ShowMinimumRequired();
             if (narration != null) narration.Speak("Your deck needs at least " + cards.minDeckRequired + " cards before closing. Current deck: " + cards.deck.Count + ".");
             if (Section != BookSection.Deck) SwitchSection(BookSection.Deck);
             return;

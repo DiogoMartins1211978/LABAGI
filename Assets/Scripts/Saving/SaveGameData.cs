@@ -9,6 +9,7 @@ public sealed class SaveGameData
     public int version = CurrentVersion;
     public int slot;
     public string savedUtc;
+    public string metricsRunId;
     public string scene;
     public string layoutHash;
     public string roomId;

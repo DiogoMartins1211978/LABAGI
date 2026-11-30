@@ -49,6 +49,7 @@ public class CombatController : MonoBehaviour
     public State CurrentState { get; private set; } = State.Exploring;
     public bool InCombat => CurrentState != State.Exploring;
     public Enemy ActiveEnemy => activeEnemy;
+    public PlayerHealth LocalPlayerHealth => playerHealth;
 
     public event Action<Enemy, CombatStart> CombatStarted;
     public event Action<Enemy, bool> CombatEnded;

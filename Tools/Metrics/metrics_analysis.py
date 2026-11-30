@@ -1,17 +1,26 @@
-"""Read recorder JSONL files and derive gameplay measurements."""
+"""Recorded PlayerProfiles, three combat metrics and the single-run map."""
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import mean, median
+from navigation_analysis import analyze_navigation
 
 # --- RECORD CONTRACT ---
 
 FIELDS = ('schemaVersion', 'eventKind', 'sessionId', 'runId', 'gameVersion',
           'sequence', 'utc', 'elapsedSeconds', 'eventName', 'subjectId',
-          'decisionId', 'context', 'outcome', 'hasValue', 'value')
+          'decisionId', 'context', 'outcome', 'hasValue', 'value', 'profileId', 'profileJson', 'detailsJson')
 TEXT_FIELDS = set(FIELDS) - {'schemaVersion', 'sequence', 'elapsedSeconds', 'hasValue', 'value'}
+PROFILE_COLUMNS = ('gameVersion', 'runId', 'sessionId', 'profileId', 'utc', 'sequence', 'elapsedSeconds', 'profileVersion') + tuple(
+    section + '.' + field for section, fields in (
+        ('save', 'runId slot launchKind formatVersion loadedFormatVersion lastSavedUtc scene layoutHash roomId collectionCount deckCount deck'),
+        ('system', 'platform operatingSystem deviceType language unityVersion isEditor xrActive multiplayer captureStatus unavailableFields'),
+        ('location', 'status origin precision catalog hasPosition hasAccuracy accuracyMetres regionsReady regionIds availability unavailableFields'),
+        ('settings', 'masterVolume playerVoiceVolume ambientVolume enemiesVolume cardsVolume menuSfxVolume spokenMenus controlsRemapped textSizeIndex textSize textScale')
+    ) for field in fields.split())
 
 
 def finite_number(value):
@@ -82,156 +91,284 @@ def identity(key):
     return dict(zip(('gameVersion', 'runId'), key))
 
 
-def analyze(records, warnings=()):
-    warnings = list(warnings)
-    runs = {}
+def player_profiles(records, runs, warnings):
+    profiles, seen = [], set()
     for row in records:
-        if row.get('eventKind') == 'signal':
+        if row.get('eventKind') == 'signal' or row['eventName'] != 'player.profile':
             continue
-        if row['eventName'] == 'run.started':
-            if not row.get('runId'):
-                warnings.append('run.started without runId ignored')
-                continue
-            key = run_key(row)
-            # Reopening a saved run does not create another attempt
-            runs.setdefault(key, row)
+        key = (row['sessionId'], row.get('profileId', ''))
+        try:
+            if not key[1] or row.get('subjectId') != key[1]:
+                raise ValueError('missing or inconsistent profile ID')
+            if run_key(row) not in runs or timestamp(row) < timestamp(runs[run_key(row)]):
+                raise ValueError('missing preceding run.started')
+            if key in seen:
+                raise ValueError('duplicate profile ID')
+            payload = json.loads(row.get('profileJson', ''))
+            if not isinstance(payload, dict) or payload.get('version') != 1:
+                raise ValueError('unsupported profile version')
+            if any(not isinstance(payload.get(section), dict) for section in ('save', 'system', 'location', 'settings')):
+                raise ValueError('missing profile section')
+            if payload['save'].get('runId') != row.get('runId'):
+                raise ValueError('profile belongs to another run')
+            flat = {field: row.get(field, '') for field in PROFILE_COLUMNS[:7]}
+            flat['profileVersion'] = payload['version']
+            for field in PROFILE_COLUMNS[8:]:
+                section, name = field.split('.')
+                value = payload[section].get(name)
+                if name in payload[section].get('unavailableFields', []):
+                    value = None
+                if field == 'location.accuracyMetres' and not payload['location'].get('hasAccuracy'):
+                    value = None
+                if field == 'save.loadedFormatVersion' and not value:
+                    value = None
+                flat[field] = json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+            profiles.append(flat)
+            seen.add(key)
+        except (ValueError, TypeError) as error:
+            warnings.append(f'player.profile: ignored ({error}) for {key}')
+    missing = {(row['sessionId'], row.get('profileId', '')) for row in records
+               if row.get('profileId') and row.get('eventKind') != 'signal'} - seen
+    for key in sorted(missing):
+        warnings.append(f'profileId has no valid snapshot: {key}')
+    return profiles
 
-    # Entries preserve revisits; sets count each completed room once per attempt.
-    visits, completed = defaultdict(list), defaultdict(set)
-    damage = defaultdict(lambda: {'dealt': [], 'received': []})
-    combat_results, boss_times = {}, {}
+
+def select_records(records, run_id=None, game_version=None, save_slot=None):
+    """No run ID means all runs. Optional filters never select a latest run implicitly."""
+    if isinstance(run_id, str):
+        run_id = run_id.strip()
+        if not run_id or run_id.casefold() == 'none':
+            run_id = None
+    selected = [row for row in records if row.get('runId')
+                and (run_id is None or row['runId'] == run_id)
+                and (game_version is None or row.get('gameVersion') == game_version)]
+    if save_slot is not None:
+        slots = {}
+        for row in selected:
+            if row['eventName'] != 'player.profile':
+                continue
+            try:
+                slots[(row['sessionId'], row['profileId'])] = json.loads(row['profileJson'])['save']['slot']
+            except (ValueError, KeyError, TypeError):
+                continue
+        groups = defaultdict(set)
+        for row in selected:
+            slot = slots.get((row['sessionId'], row.get('profileId', '')))
+            if slot is not None:
+                groups[(*run_key(row), row['sessionId'])].add(slot)
+        selected = [row for row in selected if
+                    slots.get((row['sessionId'], row.get('profileId', ''))) == save_slot or
+                    ((not row.get('profileId') or row['eventName'] == 'run.started') and
+                     groups[(*run_key(row), row['sessionId'])] == {save_slot})]
+    if not selected:
+        available = sorted({run_key(row) for row in records if row.get('runId')})
+        session_runs = sorted({row['runId'] for row in records
+                               if row.get('runId') and row['sessionId'] == run_id})
+        message = f'No matching recorded runs (RUN_ID={run_id!r}, SAVE_SLOT={save_slot!r}, GAME_VERSION={game_version!r}).'
+        if session_runs:
+            message += '\nThis is a session ID (JSONL filename), not a run ID. Its runs: ' + ', '.join(session_runs)
+        message += '\nAvailable run IDs (game version):\n' + '\n'.join(
+            f'  {run} ({version})' for version, run in available)
+        message += '\nUse RUN_ID = None for all runs, or RUN_ID = "<run ID>" for one run.'
+        raise ValueError(message)
+    if run_id is not None and len({run_key(row) for row in selected}) > 1:
+        raise ValueError('RUN_ID appears in multiple game versions. Set GAME_VERSION.')
+    return selected
+
+
+def enemy_label(name):
+    # DungeonGenerator names instances "{room.id}_Enemy_{entry.enemy}".
+    # Remove that exact instance prefix, keeping the enemy type, never the room.
+    name = name.split('_Enemy_', 1)[-1].removesuffix('(Clone)').strip()
+    return re.sub(r'Enemy$', '', name) or 'Unavailable'
+
+
+def combat_totals(items):
+    """Incomplete measurements stay missing; recorded zero remains a valid value."""
+    result = dict(completed=len(items), wins=sum(row['victory'] for row in items),
+                  defeats=sum(not row['victory'] for row in items))
+    for field, total, average, samples in (
+        ('damageReceived', 'damageReceived', 'meanDamageReceived', 'damageSamples'),
+        ('playerTurns', 'playerTurns', 'meanPlayerTurns', 'turnSamples')):
+        measured = [row[field] for row in items if row[field] is not None]
+        result[total] = sum(measured) if items and len(measured) == len(items) else None
+        result[average] = mean(measured) if measured else None
+        result[samples] = len(measured)
+    return result
+
+
+def initiation_totals(items):
+    return dict(playerInitiated=sum(row['initiation'] == 'player_initiated' for row in items),
+                forcedExit=sum(row['initiation'] == 'forced_exit' for row in items),
+                unknownInitiation=sum(row['initiation'] == 'unknown' for row in items))
+
+
+def analyze_observations(records, warnings):
+    signals = [row for row in records if row.get('eventKind') == 'signal']
+    counts = Counter((*run_key(row), row['eventName']) for row in signals)
+    signal_summary = [dict(identity(key[:2]), eventName=key[2], count=count)
+                      for key, count in sorted(counts.items())]
     starts, ends = {}, {}
     for row in records:
-        # Signals are counted separately, even when their configured name resembles a metric.
-        if row.get('eventKind') == 'signal':
+        if row.get('eventKind') == 'signal' or row['eventName'] not in ('decision.started', 'decision.ended'):
             continue
-        event = row['eventName']
-        key = run_key(row)
-        subject = row.get('subjectId', '')
-        if event in ('room.entered', 'room.completed', 'combat.ended', 'boss.reached', 'damage.dealt', 'damage.received'):
-            if key not in runs or timestamp(row) < timestamp(runs[key]):
-                warnings.append(f'{event}: missing preceding run.started for {key}')
-                continue
-            if not subject:
-                warnings.append(f'{event}: missing subjectId for {key}')
-                continue
-            if event in ('damage.dealt', 'damage.received'):
-                # The subject identifies the combat; values are applied damage amounts.
-                if not row.get('hasValue') or not finite_number(row.get('value')) or row['value'] < 0:
-                    warnings.append(f'{event}: expected non-negative damage for {subject}')
-                    continue
-                damage[key][event.split('.')[1]].append(row['value'])
-            elif event == 'room.entered':
-                visits[key].append(subject)
-            elif event == 'room.completed':
-                completed[key].add(subject)
-            elif event == 'boss.reached':
-                boss_times.setdefault(key, timestamp(row))
-            else:
-                if not row.get('hasValue') or row.get('value') not in (0, 1):
-                    warnings.append(f'combat.ended: expected value 0 or 1 for {subject}')
-                    continue
-                combat_key = key + (subject,)
-                if combat_key in combat_results:
-                    warnings.append(f'combat.ended: repeated combat result ignored for {subject}')
-                    continue
-                combat_results[combat_key] = row
-        elif event in ('decision.started', 'decision.ended'):
-            decision = (row['sessionId'], row.get('decisionId', ''))
-            if not decision[1]:
-                warnings.append(f'{event}: missing decisionId')
-                continue
-            target = starts if event == 'decision.started' else ends
-            if decision in target:
-                warnings.append(f'{event}: repeated decision ignored for {decision}')
-            else:
-                target[decision] = row
-
-    # --- ROOM AND COMBAT TABLES ---
-
-    rooms = []
-    for key, start in sorted(runs.items(), key=lambda item: timestamp(item[1])):
-        visited = set(visits[key])
-        if completed[key] - visited:
-            warnings.append(f'room.completed without matching room.entered for {key}')
-        rooms.append(dict(identity(key), entries=len(visits[key]), visited=len(visited),
-                          completed=len(completed[key])))
-    combats = [dict(identity(key[:2]), combatId=key[2], victory=bool(row['value']))
-               for key, row in combat_results.items()]
-
-    # Preserve attempt order and show missing damage as unavailable, rather than zero.
-    progression = []
-    ordinals = Counter()
-    cumulative_victories = Counter()
-    for key, start in sorted(runs.items(), key=lambda item: timestamp(item[1])):
-        ordinals[key[:1]] += 1
-        # Count each boolean combat outcome once; never accumulate an existing total.
-        results = [combat['victory'] for combat in combats if run_key(combat) == key]
-        cumulative_victories[key[:1]] += results.count(True)
-        progression.append(dict(identity(key), attempt=ordinals[key[:1]],
-            cumulativeVictories=cumulative_victories[key[:1]],
-            defeats=results.count(False), combats=len(results),
-            damageDealt=sum(damage[key]['dealt']) if damage[key]['dealt'] else None,
-            damageReceived=sum(damage[key]['received']) if damage[key]['received'] else None))
-
-    # --- DECISION TABLES ---
-
+        key = (row['sessionId'], row.get('decisionId', ''))
+        if not key[1]:
+            warnings.append(f"{row['eventName']}: missing decision ID")
+            continue
+        target = starts if row['eventName'] == 'decision.started' else ends
+        if key in target:
+            warnings.append(f"{row['eventName']}: repeated decision ignored for {key}")
+        else:
+            target[key] = row
     decisions = []
-    groups = defaultdict(lambda: {'times': [], 'cancelled': 0, 'incomplete': 0})
-    # Pair starts and ends by session and decision ID, keeping unfinished choices visible.
+    groups = defaultdict(lambda: dict(times=[], cancelled=0, incomplete=0))
     for key, start in starts.items():
         end = ends.get(key)
         context = start.get('context', '')
-        group = groups[(start.get('gameVersion', ''), context)]
         outcome, seconds, selected = 'incomplete', None, ''
-        if end:
-            # A valid completion must belong to the same attempt and follow its start.
-            valid = (end.get('outcome') in ('confirmed', 'cancelled') and
-                     end.get('hasValue') and finite_number(end.get('value')) and
-                     end['value'] >= 0 and end.get('context', '') == context and
-                     run_key(end) == run_key(start) and end['sequence'] > start['sequence'])
+        if end is not None:
+            valid = (run_key(start) == run_key(end) and end['sequence'] > start['sequence']
+                     and end.get('context', '') == context and end.get('outcome') in ('confirmed', 'cancelled')
+                     and end.get('hasValue') and finite_number(end.get('value')) and end['value'] >= 0)
             if valid:
-                outcome, seconds = end['outcome'], end['value']
-                selected = end.get('subjectId', '')
+                outcome, seconds, selected = end['outcome'], end['value'], end.get('subjectId', '')
             else:
-                warnings.append(f'invalid decision completion for {key}; treated as incomplete')
+                warnings.append(f'decision.ended: invalid completion treated as incomplete for {key}')
+        group = groups[context]
         if outcome == 'confirmed':
             group['times'].append(seconds)
         else:
             group[outcome] += 1
         decisions.append(dict(identity(run_key(start)), sessionId=key[0], decisionId=key[1],
-                              context=context, outcome=outcome, seconds=seconds, selectedId=selected))
+                              profileId=start.get('profileId', ''), context=context, outcome=outcome,
+                              seconds=seconds, selectedId=selected))
     for key in ends.keys() - starts.keys():
-        warnings.append(f'decision.ended without matching start ignored for {key}')
-    decision_summary = []
-    for (version, context), group in sorted(groups.items()):
-        times = group['times']
-        decision_summary.append(dict(gameVersion=version, context=context, confirmed=len(times),
-            cancelled=group['cancelled'], incomplete=group['incomplete'],
-            meanSeconds=mean(times) if times else None, medianSeconds=median(times) if times else None))
+        warnings.append(f'decision.ended: missing matching start for {key}')
+    summaries = [dict(context=context, confirmed=len(group['times']), cancelled=group['cancelled'],
+                     incomplete=group['incomplete'], meanSeconds=mean(group['times']) if group['times'] else None,
+                     medianSeconds=median(group['times']) if group['times'] else None)
+                 for context, group in sorted(groups.items())]
+    return dict(signals=signals, signal_summary=signal_summary, decisions=decisions, decision_summary=summaries)
 
-    # --- ATTEMPTS UNTIL FIRST BOSS ENCOUNTER ---
 
-    # Group attempts across sessions within the selected local recordings, separated by game version.
-    versions = defaultdict(list)
-    for key, start in runs.items():
-        versions[key[:1]].append((key, timestamp(start)))
-    attempts = []
-    for group, items in sorted(versions.items()):
-        items.sort(key=lambda item: (item[1], item[0][1]))
-        reached = [boss_times[key] for key, _ in items if key in boss_times]
-        first_boss = min(reached) if reached else None
-        # Include the arrival attempt, but leave selections without an arrival unmeasured.
-        count = sum(time <= first_boss for _, time in items) if first_boss is not None else None
-        attempts.append(dict(zip(('gameVersion',), group),
-            attemptsObserved=len(items), reachedBoss=first_boss is not None, attemptsToBoss=count))
+def analyze(records, warnings=()):
+    warnings = list(warnings)
+    runs = {}
+    for row in records:
+        if row.get('eventKind') != 'signal' and row['eventName'] == 'run.started' and row.get('runId'):
+            runs.setdefault(run_key(row), row)
+    profiles = player_profiles(records, runs, warnings)
+    navigation = analyze_navigation(records, runs, warnings)
+    starts, modes, ends, aborts, totals, initiations = {}, {}, {}, {}, {}, {}
+    damage = defaultdict(list)
+    relevant = {'combat.started', 'combat.mode', 'combat.initiation', 'combat.ended', 'combat.aborted',
+                'combat.turns', 'combat.damage.received', 'damage.received'}
+    for row in records:
+        event = row['eventName']
+        if row.get('eventKind') == 'signal' or event not in relevant:
+            continue
+        key = run_key(row)
+        subject = row.get('subjectId', '')
+        if key not in runs or timestamp(row) < timestamp(runs[key]) or not subject:
+            warnings.append(f'{event}: missing preceding run.started or combat ID')
+            continue
+        key = (*key, subject)
+        if event in ('combat.started', 'combat.mode', 'combat.aborted', 'combat.initiation'):
+            target = {'combat.started': starts, 'combat.mode': modes, 'combat.aborted': aborts,
+                      'combat.initiation': initiations}[event]
+            target.setdefault(key, row)
+            continue
+        value = row.get('value')
+        if not row.get('hasValue') or not finite_number(value) or value < 0:
+            warnings.append(f'{event}: invalid numeric value for {subject}')
+            continue
+        if event == 'combat.ended':
+            if value not in (0, 1):
+                warnings.append(f'{event}: expected 0 or 1 for {subject}')
+            elif key in ends:
+                warnings.append(f'{event}: repeated result ignored for {subject}')
+            else:
+                ends[key] = row
+        elif event == 'damage.received':
+            damage[key].append(value)
+        elif event == 'combat.turns' and value != int(value):
+            warnings.append(f'{event}: expected integer for {subject}')
+        elif (key, event) in totals:
+            warnings.append(f'{event}: repeated total ignored for {subject}')
+        else:
+            totals[(key, event)] = value
 
-    # Signal identity is explicit; an empty metric payload is not enough to infer it.
-    signals = [row for row in records if row.get('eventKind') == 'signal']
-    signal_counts = Counter((row.get('gameVersion', ''), row['sessionId'], row['eventName']) for row in signals)
-    signal_summary = [dict(gameVersion=key[0], sessionId=key[1], eventName=key[2], count=count)
-                      for key, count in sorted(signal_counts.items())]
+    # Positive legacy evidence only: the same room/session's blocked exit
+    # immediately around this start. Absence of a blocked exit proves nothing.
+    blocked = [row for row in records if row.get('eventKind') != 'signal' and
+               (row['eventName'] == 'room.exit.blocked' or
+                (row['eventName'] == 'path.chosen' and row.get('outcome') == 'blocked_by_enemy'))]
 
-    return dict(events=records, signals=signals, signal_summary=signal_summary, rooms=rooms, combats=combats, progression=progression, decisions=decisions,
-                decision_summary=decision_summary, attempts=attempts, warnings=warnings,
-                coverage=dict(Counter(row['eventName'] for row in records)))
+    def encounter(key):
+        start, end, mode = starts.get(key, {}), ends.get(key, aborts.get(key, {})), modes.get(key, {})
+        initiation = initiations.get(key, {}).get('outcome', 'unknown')
+        if initiation not in ('player_initiated', 'forced_exit', 'unknown'):
+            initiation = 'unknown'
+        if key not in initiations and start and mode.get('outcome') == 'singleplayer':
+            matches = [row for row in blocked if run_key(row) == key[:2]
+                       and row['sessionId'] == start['sessionId'] and row['subjectId'] == start.get('context')
+                       and abs(row['elapsedSeconds'] - start['elapsedSeconds']) <= .1]
+            if matches:
+                # Attribute a blocked exit only to the nearest start in that room.
+                nearest = min((other for other in starts if other[:2] == key[:2]
+                               and starts[other]['sessionId'] == start['sessionId']
+                               and starts[other].get('context') == start.get('context')),
+                              key=lambda other: min(abs(starts[other]['elapsedSeconds'] - row['elapsedSeconds']) for row in matches))
+                if nearest == key:
+                    initiation = 'forced_exit'
+        received = totals.get((key, 'combat.damage.received'))
+        if received is None and damage[key]:
+            received = sum(damage[key])
+        return dict(identity(key[:2]), combatId=key[2],
+                    sessionId=start.get('sessionId', end.get('sessionId', '')),
+                    profileId=start.get('profileId', ''), endProfileId=end.get('profileId', ''),
+                    enemyId=mode.get('context', ''), enemyName=enemy_label(start.get('outcome', '')), initiation=initiation,
+                    damageReceived=received, playerTurns=totals.get((key, 'combat.turns')))
+
+    combats = [dict(encounter(key), victory=bool(row['value'])) for key, row in ends.items()]
+    incomplete = [dict(encounter(key), outcome='interrupted' if key in aborts else 'incomplete')
+                  for key in dict.fromkeys([*starts, *aborts]) if key not in ends]
+    # Prefer catalogue identity. Legacy instances without it join the same type
+    # only when the known name-to-ID mapping is unambiguous.
+    aliases = defaultdict(set)
+    for row in combats:
+        if row['enemyId']:
+            aliases[row['enemyName']].add(row['enemyId'])
+    groups = defaultdict(list)
+    for row in combats:
+        known = aliases[row['enemyName']]
+        row['enemyKey'] = row['enemyId'] or (next(iter(known)) if len(known) == 1 else 'name:' + row['enemyName'])
+        groups[row['enemyKey']].append(row)
+    multiple = len(runs) > 1
+    summary = []
+    for enemy, items in sorted(groups.items()):
+        item = dict(enemyKey=enemy, enemyName=items[0]['enemyName'], **combat_totals(items))
+        if multiple:
+            item['winRate'] = item['wins'] / item['completed']
+        summary.append(item)
+    encounters = combats + incomplete
+    run_summary = [dict(identity(key), **combat_totals([row for row in combats if run_key(row) == key]),
+                        **initiation_totals([row for row in encounters if run_key(row) == key]),
+                        incompleteCombats=sum(run_key(row) == key for row in incomplete)) for key in runs]
+    decks = []
+    for profile in profiles:
+        try:
+            deck = json.loads(profile.get('save.deck') or '[]')
+            if not isinstance(deck, list) or any(not isinstance(card, dict) for card in deck):
+                raise ValueError('expected card array')
+            for card in deck:
+                decks.append(dict(identity(run_key(profile)), sessionId=profile['sessionId'], profileId=profile['profileId'],
+                                  **{field: card.get(field) for field in ('slot', 'cardId', 'displayName', 'level', 'idSource')}))
+        except (ValueError, TypeError) as error:
+            warnings.append(f'player.profile deck ignored: {error}')
+    observations = analyze_observations(records, warnings)
+    return dict(events=records, player_profiles=profiles, profile_decks=decks, combats=combats,
+                combat_summary=summary, run_summary=run_summary, summary=dict(combat_totals(combats), **initiation_totals(encounters)),
+                incomplete_combats=incomplete, warnings=list(dict.fromkeys(warnings)), **navigation, **observations)

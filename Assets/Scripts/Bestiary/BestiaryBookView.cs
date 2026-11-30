@@ -97,6 +97,7 @@ public class BestiaryBookView : MonoBehaviour
 
     public void Close(Action completed)
     {
+        BookCardPreviewAudio.StopCurrent();
         StopTransition();
         Content(0);
         Bookmarks(0);
@@ -116,6 +117,7 @@ public class BestiaryBookView : MonoBehaviour
     public void TurnPage(Action updateContent, bool backwards = false)
     {
         if (!IsVisible || IsTransitioning) return;
+        BookCardPreviewAudio.StopCurrent();
         transition = StartCoroutine(AnimateTurn(updateContent, backwards));
     }
 
@@ -221,6 +223,7 @@ public class BestiaryBookView : MonoBehaviour
 
     public void HideImmediately()
     {
+        BookCardPreviewAudio.StopCurrent();
         StopTransition();
         Content(0);
         Bookmarks(0);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Purchasing;
@@ -60,6 +60,7 @@ public class Enemy : MonoBehaviour
     public AudioSource attackAudioSource;
 
     public AudioClip presenceAudioClip;
+    public float PresencePreviewVolume => Mathf.Clamp01(focusedPresenceVolume);
 
     private Action attackFinished;
     private Coroutine attackCoroutine;

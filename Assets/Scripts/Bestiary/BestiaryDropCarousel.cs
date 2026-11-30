@@ -56,6 +56,7 @@ public class BestiaryDropCarousel : MonoBehaviour
         heading.text = "Drops";
         bool available = known && entry != null && entry.dropInformationKnown;
         if (currentEntry == entry && informationKnown == available && Mathf.Approximately(textScale, scale) && slots.Count == visibleSlots) return;
+        BookCardPreviewAudio.StopCardPreview();
         currentEntry = entry;
         informationKnown = available;
         textScale = scale;
@@ -101,8 +102,11 @@ public class BestiaryDropCarousel : MonoBehaviour
 
     public void Describe(CardData card, int index, bool details = false)
     {
-        if (narration == null) return;
-        narration.Speak(card == null ? "Drop information unavailable." : "Possible drop. " + card.displayName + ". " + (index + 1) + " of " + cards.Length + "." + (details ? " " + card.description : " Activate to read details."));
+        if (card == null) return;
+        BookCardPreviewAudio.TryPlay(card, 1, details ? () =>
+        {
+            if (narration != null && !string.IsNullOrWhiteSpace(card.description)) narration.Speak(card.description);
+        } : null);
     }
 
     public void Reveal(int index)

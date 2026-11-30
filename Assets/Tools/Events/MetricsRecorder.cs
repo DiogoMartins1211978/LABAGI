@@ -36,6 +36,9 @@ namespace Tools.Events
             public string subjectId, decisionId, context, outcome;
             public bool hasValue;
             public double value;
+            public string profileId;
+            public string profileJson;
+            public string detailsJson;
         }
 
         sealed class Decision
@@ -60,9 +63,10 @@ namespace Tools.Events
         readonly List<Action> unsubscribe = new List<Action>();
         readonly Dictionary<string, Decision> decisions = new Dictionary<string, Decision>();
         StreamWriter writer;
-        double started, lastFlush;
+        double started, lastFlush, runStarted;
         long sequence;
         string sessionId, runId = "";
+        string profileId = "", profileJson;
         public string OutputPath { get; private set; }
         public bool IsRecording => writer != null;
 
@@ -72,6 +76,8 @@ namespace Tools.Events
             sessionId = Guid.NewGuid().ToString("N");
             sequence = 0;
             runId = "";
+            profileId = "";
+            profileJson = null;
             started = lastFlush = Time.realtimeSinceStartupAsDouble;
             try
             {
@@ -116,29 +122,69 @@ namespace Tools.Events
             // Finish the previous attempt before assigning the new identity.
             if (!string.IsNullOrEmpty(runId)) EndRun();
             runId = id;
+            runStarted = Time.realtimeSinceStartupAsDouble;
+            profileId = "";
+            profileJson = null;
             Track("run.started", new MetricEvent(""));
         }
 
         public void EndRun()
         {
             CancelPending();
-            if (!string.IsNullOrEmpty(runId)) Track("run.ended", new MetricEvent(""));
+            if (!string.IsNullOrEmpty(runId)) TrackContext("run.ended",
+                new MetricEvent("", Math.Max(0, Time.realtimeSinceStartupAsDouble - runStarted)), "wall_clock_including_pauses");
             runId = "";
+            profileId = "";
+            profileJson = null;
             Flush();
+        }
+
+        public bool RecordPlayerProfile(PlayerProfile profile)
+        {
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+            if (!IsRecording || string.IsNullOrEmpty(runId)) return false;
+            profile.save.runId = runId;
+            string json = JsonUtility.ToJson(profile);
+            if (json == profileJson) return false;
+            profileJson = json;
+            profileId = Guid.NewGuid().ToString("N");
+            Write(new Record { eventName = "player.profile", subjectId = profileId, profileJson = json });
+            Flush();
+            return true;
         }
 
         // --- CUSTOM METRICS ---
 
         public void Track(string eventName, MetricEvent data)
         {
+            TrackContext(eventName, data, "");
+        }
+
+        public void TrackContext(string eventName, MetricEvent data, string context, string outcome = "")
+        {
             if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentException("An event name is required.");
             if (data.HasValue && (double.IsNaN(data.Value) || double.IsInfinity(data.Value)))
                 throw new ArgumentException("Metric values must be finite.");
             Write(new Record { eventName = eventName,
-                subjectId = data.SubjectId ?? "", hasValue = data.HasValue, value = data.Value });
+                subjectId = data.SubjectId ?? "", hasValue = data.HasValue, value = data.Value,
+                context = context ?? "", outcome = outcome ?? "" });
         }
 
         // --- DECISION TIMING ---
+
+        public void TrackDetails(string eventName, MetricEvent data, string detailsJson, string context = "", string outcome = "", string decisionId = "")
+        {
+            if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentException("An event name is required.");
+            Write(new Record { eventName = eventName, subjectId = data.SubjectId ?? "", hasValue = data.HasValue,
+                value = data.Value, detailsJson = detailsJson ?? "", context = context, outcome = outcome, decisionId = decisionId });
+        }
+
+        public bool RecordDecisionOptions(string id, string detailsJson)
+        {
+            if (!decisions.TryGetValue(id, out var decision)) return false;
+            Write(new Record { eventName = "decision.options", decisionId = id, context = decision.context, detailsJson = detailsJson });
+            return true;
+        }
 
         // Start when the choices become usable, after transitions and animations
         public string BeginDecision(string context)
@@ -197,6 +243,7 @@ namespace Tools.Events
             record.sequence = ++sequence;
             record.sessionId = sessionId;
             record.runId = runId;
+            record.profileId = profileId;
             record.gameVersion = Application.version;
             record.utc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
             record.elapsedSeconds = Time.realtimeSinceStartupAsDouble - started;
@@ -220,15 +267,22 @@ namespace Tools.Events
         // --- CLEANUP ---
 
         void OnApplicationPause(bool paused) { if (paused) Flush(); }
-        void OnApplicationQuit() => Flush();
+        void OnApplicationQuit() => CloseRecording();
 
         void OnDisable()
         {
+            CloseRecording();
+        }
+
+        void CloseRecording()
+        {
+            if (writer == null) return;
             // Finish pending decisions before closing the session
             foreach (var remove in unsubscribe) remove();
             unsubscribe.Clear();
             EndRun();
-            Track("session.ended", new MetricEvent(""));
+            TrackContext("session.ended", new MetricEvent("", Math.Max(0, Time.realtimeSinceStartupAsDouble - started)),
+                "wall_clock_including_pauses");
             Flush();
             try { writer?.Dispose(); }
             catch (Exception error) { Debug.LogException(error, this); }

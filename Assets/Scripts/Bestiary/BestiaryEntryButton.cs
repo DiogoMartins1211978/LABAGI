@@ -4,7 +4,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 [RequireComponent(typeof(Button))]
-public class BestiaryEntryButton : MonoBehaviour, ISelectHandler
+public class BestiaryEntryButton : MonoBehaviour, ISelectHandler, IPointerEnterHandler
 {
     [SerializeField] TMP_Text entryLabel;
     [SerializeField] Image silhouetteImage;
@@ -56,7 +56,7 @@ public class BestiaryEntryButton : MonoBehaviour, ISelectHandler
         bool hasIcon = silhouetteImage != null && icon != null;
         if (entryLabel != null)
         {
-            // Names remain on the details page and in narration. Keep a generic
+            // Names remain on the details page. Keep a generic
             // placeholder visible when an undiscovered entry has no artwork.
             entryLabel.text = hasIcon ? string.Empty : "?";
             entryLabel.enabled = !hasIcon;
@@ -77,7 +77,14 @@ public class BestiaryEntryButton : MonoBehaviour, ISelectHandler
 
     public void OnSelect(BaseEventData eventData)
     {
-        if (owner != null && entry != null) owner.FocusEntry(entry);
+        if (owner != null && entry != null && button.interactable) owner.FocusEntry(entry);
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (eventData is UnityEngine.InputSystem.UI.ExtendedPointerEventData pointer &&
+            pointer.pointerType == UnityEngine.InputSystem.UI.UIPointerType.Touch) return;
+        OnSelect(eventData);
     }
 
     void Activate()

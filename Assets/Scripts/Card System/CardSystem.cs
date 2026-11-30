@@ -449,6 +449,7 @@ public class CardSystem : MonoBehaviour
     {
         if (PauseMenuController.BlocksGameplayInput && !bookDeckOpen) return;
         if (card == null) return;
+        if (deck.Count <= minDeckRequired) return;
         if (deck.Remove(card)) LogBuilder($"Removed {card.displayName}");
         else Debug.Log($"[Cards] Not in deck.");
     }

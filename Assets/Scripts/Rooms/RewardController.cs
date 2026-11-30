@@ -7,6 +7,10 @@ using Tools.Content;
 
 public class RewardController : MonoBehaviour
 {
+    public event System.Action<RewardChest, CardData, bool> ChoicesPresented;
+    public event System.Action<RewardChest, CardData, bool> ChoiceConfirmed;
+    public event System.Action ChoicesCancelled;
+    void OnDisable() => ChoicesCancelled?.Invoke();
     private enum RewardState
     {
         Exploring,
@@ -275,6 +279,7 @@ public class RewardController : MonoBehaviour
         UpdateHighlight();
 
         state = RewardState.Selecting;
+        ChoicesPresented?.Invoke(activeChest, cardVisual != null ? selectedCardReward : null, heartVisual != null);
     }
 
     private IEnumerator PresentRewards()
@@ -492,6 +497,7 @@ public class RewardController : MonoBehaviour
     private IEnumerator CollectSelectedReward()
     {
         state = RewardState.Returning;
+        ChoiceConfirmed?.Invoke(activeChest, selectedCardReward, selectedReward == RewardChoice.Card);
 
         if (selectedReward == RewardChoice.Card)
         {

@@ -33,6 +33,8 @@ public class PlayerNodeMover : MonoBehaviour
     public bool InputLocked { get; private set; }
 
     public event Action<RoomNode> RoomEntered;
+    // A real target was chosen; false means the current enemy prevents leaving.
+    public event Action<RoomNode, bool> MoveChosen;
 
     public void SetInputLocked(bool locked)
     {
@@ -158,10 +160,12 @@ public class PlayerNodeMover : MonoBehaviour
 
         if (BlockLeaving)
         {
+            MoveChosen?.Invoke(target, false);
             LeaveBlocked?.Invoke(target);
             return;
         }
 
+        MoveChosen?.Invoke(target, true);
         StartCoroutine(MoveTo(target));
     }
 

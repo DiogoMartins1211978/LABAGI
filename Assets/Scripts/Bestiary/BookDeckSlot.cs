@@ -12,6 +12,7 @@ public class BookDeckSlot : MonoBehaviour, ISelectHandler, IPointerEnterHandler
     BookDeckUI owner;
     CardData card;
     bool inDeck;
+    int previewLevel;
     Sprite generated;
     float lastDescription = -10;
     public Button Button { get; private set; }
@@ -30,6 +31,7 @@ public class BookDeckSlot : MonoBehaviour, ISelectHandler, IPointerEnterHandler
         owner = ui;
         card = data;
         inDeck = deck;
+        previewLevel = level;
 
         Button.interactable = card != null && ui.CanEdit;
 
@@ -61,7 +63,7 @@ public class BookDeckSlot : MonoBehaviour, ISelectHandler, IPointerEnterHandler
     void Describe()
     {
         if (owner == null || card == null || Time.unscaledTime - lastDescription < .2f) return;
-        lastDescription = Time.unscaledTime; owner.Describe(card, inDeck);
+        lastDescription = Time.unscaledTime; owner.Describe(card, inDeck, previewLevel);
     }
     public void OnSelect(BaseEventData data) => Describe();
     public void OnPointerEnter(PointerEventData data)

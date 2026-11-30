@@ -20,6 +20,11 @@ public sealed class SaveGameSession : MonoBehaviour
     [SerializeField, Range(1, 3)] int debugSlot = 1;
 
     public string LastError { get; private set; }
+    public string MetricsRunId { get; private set; }
+    public string MetricsLaunchKind { get; private set; } = "direct";
+    public string MetricsLastSavedUtc { get; private set; } = "";
+    public int MetricsLoadedSaveVersion { get; private set; }
+    public bool IsReady => ready;
     public event Action Saved;
     public event Action<string> Failed;
     bool ready;
@@ -32,6 +37,7 @@ public sealed class SaveGameSession : MonoBehaviour
 
     void Start()
     {
+        MetricsRunId = Guid.NewGuid().ToString("N");
         try
         {
             ResolveReferences();
@@ -43,12 +49,22 @@ public sealed class SaveGameSession : MonoBehaviour
                 SaveGames.LaunchPending = false;
                 var loaded = SaveGames.PendingLoad;
                 SaveGames.PendingLoad = null;
-                if (loaded != null) Restore(loaded);
+                if (loaded != null)
+                {
+                    MetricsRunId = string.IsNullOrWhiteSpace(loaded.metricsRunId)
+                        ? "legacy:" + loaded.slot + ":" + loaded.savedUtc : loaded.metricsRunId;
+                    Restore(loaded);
+                    MetricsLaunchKind = "resumed";
+                    MetricsLoadedSaveVersion = loaded.version;
+                    MetricsLastSavedUtc = loaded.savedUtc;
+                }
                 else
                 {
                     bestiary.RestoreDiscoveries(Array.Empty<string>());
                     var initial = Capture(SaveGames.PendingSlot);
                     SaveGames.Files.Write(initial.slot, JsonUtility.ToJson(initial, true), SaveGames.OverwritePending);
+                    MetricsLaunchKind = "new";
+                    MetricsLastSavedUtc = initial.savedUtc;
                 }
                 SaveGames.ActiveSlot = SaveGames.PendingSlot;
                 Debug.Log("[Save] Ready in slot " + SaveGames.ActiveSlot, this);
@@ -98,6 +114,7 @@ public sealed class SaveGameSession : MonoBehaviour
         {
             slot = slot,
             savedUtc = DateTime.UtcNow.ToString("O"),
+            metricsRunId = MetricsRunId,
             scene = SceneManager.GetActiveScene().name,
             layoutHash = dungeon.LayoutHash,
             roomId = dungeon.GetRoomId(player.CurrentRoom),
@@ -293,6 +310,7 @@ public sealed class SaveGameSession : MonoBehaviour
                 throw new InvalidOperationException("Start or continue a save slot first.");
             var data = Capture(SaveGames.ActiveSlot);
             SaveGames.Files.Write(data.slot, JsonUtility.ToJson(data, true), true);
+            MetricsLastSavedUtc = data.savedUtc;
             LastError = error = null;
             Debug.Log("[Save] Saved slot " + data.slot, this);
             Saved?.Invoke();

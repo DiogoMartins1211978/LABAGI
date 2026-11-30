@@ -26,11 +26,6 @@ public class BookDeckUI : MonoBehaviour
     Coroutine pendingFocus;
     bool vrControls;
     public void ConfigureVR() => vrControls = true;
-    public void ShowMinimumRequired()
-    {
-        if (deckHeading != null && cards != null)
-            deckHeading.text = "Need " + cards.minDeckRequired + " cards to close";
-    }
     public bool CanEdit => cards != null && cards.CurrentMode != CardSystem.Mode.Combat;
 
     void Awake()
@@ -132,7 +127,7 @@ public class BookDeckUI : MonoBehaviour
 
             deckSlots[i].Bind(this, card, true, level, scale);
         }
-        deckHeading.text = vrControls ? "Deck — minimum " + cards.minDeckRequired : "Deck";
+        deckHeading.text = "Deck";
         collectionFolio.text = "— " + BestiaryUI.Roman(collectionPage + 1) + " —";
         deckFolio.text = "— " + (cards.deck.Count == 0 ? "0" : BestiaryUI.Roman(cards.deck.Count))
             + " / " + BestiaryUI.Roman(cards.deckSize) + " —";
@@ -168,15 +163,19 @@ public class BookDeckUI : MonoBehaviour
     {
         if (bookView != null && bookView.IsTransitioning) return;
         if (!CanEdit) { Say("Deck editing is unavailable during combat."); return; }
+        if (inDeck && cards.deck.Count <= cards.minDeckRequired)
+        {
+            Say("Keep at least " + cards.minDeckRequired + " cards in your deck.");
+            return;
+        }
         int before = cards.deck.Count;
         if (inDeck) cards.RemoveFromDeck(card); else cards.AddToDeck(card);
-        if (cards.deck.Count != before) Say((inDeck ? "Removed " : "Added ") + card.displayName + ". Deck " + cards.deck.Count + " of " + cards.deckSize + ".");
+        if (cards.deck.Count != before) Say((inDeck ? "Card removed." : "Card added.") + " Deck " + cards.deck.Count + " of " + cards.deckSize + ".");
         else Say(cards.deck.Count >= cards.deckSize ? "Deck full. Maximum " + cards.deckSize + " cards." : "No additional owned copies can be added. This card's limit is " + card.maxCopies + ".");
     }
-    public void Describe(CardData card, bool inDeck)
+    public void Describe(CardData card, bool inDeck, int level = 1)
     {
-        Say((inDeck ? "Remove " : "Add ") + card.displayName + (inDeck ? " from the deck. " : " to the deck. ")
-            + "Owned " + cards.collection.Count(c => c == card) + ". In deck " + cards.deck.Count(c => c == card) + ". " + card.description);
+        BookCardPreviewAudio.TryPlay(card, level);
     }
     void Say(string text) { if (narration != null) narration.Speak(text); }
     void Page(bool collection, int direction)

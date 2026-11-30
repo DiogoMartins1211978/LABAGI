@@ -188,9 +188,8 @@ public class BestiaryUI : MonoBehaviour
     public void FocusEntry(BestiaryEntry entry)
     {
         ShowEntry(entry);
-        Say(discovery.IsDiscovered(entry)
-            ? "Bestiary. " + EntryName(entry) + ". Activate to read details."
-            : "Bestiary. Unknown enemy. Defeat this enemy to reveal its entry.");
+        if (discovery.IsDiscovered(entry)) BookCardPreviewAudio.TryPlayEnemy(entry);
+        else Say("Bestiary. Unknown enemy. Defeat this enemy to reveal its entry.");
     }
 
     public void ShowEntry(BestiaryEntry entry)
@@ -219,7 +218,14 @@ public class BestiaryUI : MonoBehaviour
 
     public void ReadSelectedEntry()
     {
-        Say(enemyName.text + ". " + descriptionText.text + ". Drops: " + (selectedEntry != null && discovery.IsDiscovered(selectedEntry) ? DropNames(selectedEntry) : "Unknown"));
+        var entry = selectedEntry;
+        if (entry == null || !discovery.IsDiscovered(entry)) return;
+        BookCardPreviewAudio.TryPlayEnemy(entry, () =>
+        {
+            if (selectedEntry != entry || !isActiveAndEnabled) return;
+            Say(descriptionText.text + ". Drops: " +
+                (entry.dropInformationKnown ? "Select a card to hear its sound." : "Unknown"));
+        });
     }
 
     public void InspectEcho()

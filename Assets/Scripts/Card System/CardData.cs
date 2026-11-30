@@ -127,10 +127,20 @@ public class CardData : ScriptableObject
 
     public void PlayCardFeedback(Transform soundOrigin = null, int currentLevel = 1, float volumeMultiplier = 1f)
     {
+        CreateFeedback(soundOrigin, currentLevel, volumeMultiplier, false);
+    }
+
+    public CardAudioPlayer PlayCardPreview(Transform soundOrigin, int currentLevel = 1)
+    {
+        return CreateFeedback(soundOrigin, currentLevel, 1f, true);
+    }
+
+    CardAudioPlayer CreateFeedback(Transform soundOrigin, int currentLevel, float volumeMultiplier, bool preview)
+    {
         if (cardSound == null)
         {
             Debug.LogWarning("[Card Audio] Missing cardSound on " + displayName, this);
-            if (shinySound == null || currentLevel <= 1) return;
+            if (shinySound == null || currentLevel <= 1) return null;
         }
         Vector3 position;
 
@@ -158,16 +168,18 @@ public class CardData : ScriptableObject
 
         // Local card feedback is a player cue, not a world emitter. Explicit
         // origins (other players, enemies, rewards) retain spatial playback.
-        source.spatialBlend = soundOrigin != null ? 1f : 0f;
+        source.spatialBlend = !preview && soundOrigin != null ? 1f : 0f;
         source.playOnAwake = false;
         source.rolloffMode = AudioRolloffMode.Linear;
         source.outputAudioMixerGroup = cardAudioGroup;
 
         source.volume = Mathf.Clamp01(volumeMultiplier);
+        source.ignoreListenerPause = preview;
         LogAudioState(source);
 
-        audioHost.AddComponent<CardAudioPlayer>()
-            .PlaySequence(source, cardSound, shinySound, currentLevel);
+        var feedback = audioHost.AddComponent<CardAudioPlayer>();
+        feedback.PlaySequence(source, cardSound, shinySound, currentLevel, preview);
+        return feedback;
     }
 
     [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]

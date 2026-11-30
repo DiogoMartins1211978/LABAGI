@@ -17,6 +17,7 @@ public class PlayerHealth : MonoBehaviour
         CurrentShield = shield;
     }
     public bool IsDead => currentHealth <= 0;
+    public event System.Action<int> DamageTaken;
 
     [Header("Shield")]
     public int CurrentShield { get; private set; }
@@ -34,6 +35,8 @@ public class PlayerHealth : MonoBehaviour
         if (IsDead || damage <= 0)
             return;
 
+        int previousHealth = currentHealth;
+
         int damageToShield = Mathf.Min(CurrentShield, damage);
 
         CurrentShield -= damageToShield;
@@ -42,6 +45,7 @@ public class PlayerHealth : MonoBehaviour
         if (damage > 0) currentHealth -= damage;
 
         currentHealth = Mathf.Max(currentHealth, 0);
+        if (currentHealth < previousHealth) DamageTaken?.Invoke(previousHealth - currentHealth);
 
         Debug.Log($"[Player] Took damage. Health: {currentHealth}/{maxHealth} | Shield: {CurrentShield}");
         NotifyMultiplayerVitalsChanged();
@@ -100,8 +104,10 @@ public class PlayerHealth : MonoBehaviour
 
     public void SetHealthFromNetwork(int health, int shield)
     {
+        int previousHealth = currentHealth;
         currentHealth = Mathf.Clamp(health, 0, maxHealth);
         CurrentShield = Mathf.Max(0, shield);
+        if (currentHealth < previousHealth) DamageTaken?.Invoke(previousHealth - currentHealth);
 
         Debug.Log($"[Player] Network health updated. Health: {currentHealth}/{maxHealth} | Shield: {CurrentShield}"
         );

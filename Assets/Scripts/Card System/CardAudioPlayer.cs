@@ -3,8 +3,9 @@ using UnityEngine;
 
 public class CardAudioPlayer : MonoBehaviour
 {
-    public void PlaySequence(AudioSource source, AudioClip cardSound, AudioClip shinySound, int currentLevel)
+    public void PlaySequence(AudioSource source, AudioClip cardSound, AudioClip shinySound, int currentLevel, bool unscaledTime = false)
     {
+        if (unscaledTime) source.ignoreListenerPause = true;
         StartCoroutine(PlaySequenceCoroutine(source, cardSound, shinySound, currentLevel));
     }
 
@@ -50,6 +51,6 @@ public class CardAudioPlayer : MonoBehaviour
             + "; playing=" + source.isPlaying, this);
 #endif
         // Keep the host alive until Unity actually finishes, including pauses.
-        while (source != null && (source.isPlaying || AudioListener.pause)) yield return null;
+        while (source != null && (source.isPlaying || (AudioListener.pause && !source.ignoreListenerPause))) yield return null;
     }
 }
