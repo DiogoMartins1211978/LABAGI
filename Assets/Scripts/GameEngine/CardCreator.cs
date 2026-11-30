@@ -1,3 +1,4 @@
+
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -34,6 +35,18 @@ public class CardCreator : MonoBehaviour
         AbilityType.DamageOverTime
     };
 
+    [System.Serializable]
+    private class CardJsonData
+    {
+        public string displayName;
+        public string type;
+        public string abilityType;
+        public int effectValue;
+        public int effectDuration;
+        public string iconPath;
+        public string audioPath;
+    }
+
     public void CreateCard()
     {
         string cardName = nameInput.text.Trim();
@@ -45,6 +58,7 @@ public class CardCreator : MonoBehaviour
         }
 
         int cardTypeIndex = cardTypeDropdown.value;
+
         if (cardTypeIndex < 0 || cardTypeIndex >= CardTypes.Length)
         {
             statusText.text = "Choose a card type.";
@@ -57,6 +71,7 @@ public class CardCreator : MonoBehaviour
         if (cardType == CardType.Ability)
         {
             int abilityIndex = abilityTypeDropdown.value;
+
             if (abilityIndex < 0 || abilityIndex >= AbilityTypes.Length)
             {
                 statusText.text = "Choose an ability type.";
@@ -75,6 +90,7 @@ public class CardCreator : MonoBehaviour
         }
 
         int effectDuration = 0;
+
         if (abilityType == AbilityType.DamageOverTime &&
             (!int.TryParse(turnsInput.text, out effectDuration) || effectDuration < 1))
         {
@@ -93,7 +109,10 @@ public class CardCreator : MonoBehaviour
             return;
         }
 
+#if UNITY_EDITOR
+
         CardData card = Instantiate(cardTemplate);
+
         card.name = cardName;
         card.displayName = cardName;
         card.type = cardType;
@@ -103,18 +122,22 @@ public class CardCreator : MonoBehaviour
         card.frontArt = icon.texture;
         card.cardSound = audio;
 
-        statusText.text = $"Created: {card.displayName}";
-        speech.Speak($"Created: {card.displayName}");
         SaveCardAsset(card);
+
+#else
+        SaveCardAsset();
+#endif
     }
 
 #if UNITY_EDITOR
+
     private void SaveCardAsset(CardData card)
     {
         if (!UnityEditor.AssetDatabase.IsValidFolder(cardsFolder))
         {
             Destroy(card);
             statusText.text = $"Card folder not found: {cardsFolder}";
+            speech.Speak("Card folder not found.");
             return;
         }
 
@@ -126,10 +149,14 @@ public class CardCreator : MonoBehaviour
             $"{cardsFolder}/Card_{fileName}.asset");
 
         string basePath = System.IO.Path.ChangeExtension(cardPath, null);
+
         string iconPath = UnityEditor.AssetDatabase.GenerateUniqueAssetPath(
-            basePath + "_Icon" + System.IO.Path.GetExtension(mediaSelection.SelectedIconPath));
+            basePath + "_Icon" +
+            System.IO.Path.GetExtension(mediaSelection.SelectedIconPath));
+
         string audioPath = UnityEditor.AssetDatabase.GenerateUniqueAssetPath(
-            basePath + "_Audio" + System.IO.Path.GetExtension(mediaSelection.SelectedAudioPath));
+            basePath + "_Audio" +
+            System.IO.Path.GetExtension(mediaSelection.SelectedAudioPath));
 
         try
         {
@@ -137,15 +164,22 @@ public class CardCreator : MonoBehaviour
             System.IO.File.Copy(mediaSelection.SelectedAudioPath, audioPath);
 
             UnityEditor.AssetDatabase.ImportAsset(
-                iconPath, UnityEditor.ImportAssetOptions.ForceSynchronousImport);
-            UnityEditor.AssetDatabase.ImportAsset(
-                audioPath, UnityEditor.ImportAssetOptions.ForceSynchronousImport);
+                iconPath,
+                UnityEditor.ImportAssetOptions.ForceSynchronousImport);
 
-            card.frontArt = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
-            card.cardSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(audioPath);
+            UnityEditor.AssetDatabase.ImportAsset(
+                audioPath,
+                UnityEditor.ImportAssetOptions.ForceSynchronousImport);
+
+            card.frontArt =
+                UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
+
+            card.cardSound =
+                UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(audioPath);
 
             if (card.frontArt == null || card.cardSound == null)
-                throw new System.InvalidOperationException("Could not import the card media.");
+                throw new System.InvalidOperationException(
+                    "Could not import the card media.");
 
             UnityEditor.AssetDatabase.CreateAsset(card, cardPath);
             UnityEditor.AssetDatabase.SaveAssets();
@@ -154,20 +188,128 @@ public class CardCreator : MonoBehaviour
         {
             foreach (string path in new[] { cardPath, iconPath, audioPath })
             {
-                if (!UnityEditor.AssetDatabase.DeleteAsset(path) && System.IO.File.Exists(path))
+                if (!UnityEditor.AssetDatabase.DeleteAsset(path) &&
+                    System.IO.File.Exists(path))
+                {
                     System.IO.File.Delete(path);
+                }
             }
 
             if (card != null)
                 Destroy(card);
 
             statusText.text = "Could not save the card. See the Console.";
+            speech.Speak("Could not save the card.");
             Debug.LogException(error, this);
             return;
         }
 
         statusText.text = $"Saved: {cardPath}";
+        speech.Speak($"Created: {card.displayName}");
+
+        onCardCreated?.Invoke(card);
+
         UnityEditor.EditorGUIUtility.PingObject(card);
     }
+#else
+    private void SaveCardAsset()
+    {
+        string cardName = nameInput.text.Trim();
+
+        string fileName = System.Text.RegularExpressions.Regex
+            .Replace(cardName, @"[^\p{L}\p{N}_ -]", "_")
+            .Trim();
+
+        string folderPath = System.IO.Path.Combine(
+            Application.persistentDataPath,
+            "CardExports",
+            fileName
+        );
+
+        int counter = 1;
+        string uniqueFolderPath = folderPath;
+
+        while (System.IO.Directory.Exists(uniqueFolderPath))
+        {
+            uniqueFolderPath = folderPath + "_" + counter;
+            counter++;
+        }
+
+        folderPath = uniqueFolderPath;
+
+        try
+        {
+            System.IO.Directory.CreateDirectory(folderPath);
+
+            string iconExtension = System.IO.Path.GetExtension(
+                mediaSelection.SelectedIconPath);
+
+            string audioExtension = System.IO.Path.GetExtension(
+                mediaSelection.SelectedAudioPath);
+
+            string iconPath = System.IO.Path.Combine(
+                folderPath,
+                "icon" + iconExtension
+            );
+
+            string audioPath = System.IO.Path.Combine(
+                folderPath,
+                "audio" + audioExtension
+            );
+
+            System.IO.File.Copy(
+                mediaSelection.SelectedIconPath,
+                iconPath
+            );
+
+            System.IO.File.Copy(
+                mediaSelection.SelectedAudioPath,
+                audioPath
+            );
+
+            CardJsonData data = new CardJsonData
+            {
+                displayName = cardName,
+                type = CardTypes[cardTypeDropdown.value].ToString(),
+
+                abilityType = CardTypes[cardTypeDropdown.value] == CardType.Ability
+                    ? AbilityTypes[abilityTypeDropdown.value].ToString()
+                    : AbilityType.None.ToString(),
+
+                effectValue = int.Parse(effectValueInput.text),
+
+                effectDuration = int.TryParse(
+                    turnsInput.text,
+                    out int duration
+                ) ? duration : 0,
+
+                iconPath = "icon" + iconExtension,
+                audioPath = "audio" + audioExtension
+            };
+
+            string json = JsonUtility.ToJson(data, true);
+
+            string jsonPath = System.IO.Path.Combine(
+                folderPath,
+                "card.json"
+            );
+
+            System.IO.File.WriteAllText(jsonPath, json);
+
+            statusText.text = $"Card exported: {cardName}";
+            speech.Speak($"Created: {cardName}");
+        }
+        catch (System.Exception error)
+        {
+            if (System.IO.Directory.Exists(folderPath))
+                System.IO.Directory.Delete(folderPath, true);
+
+            statusText.text = "Could not export the card. See the Console.";
+            speech.Speak("Could not export the card.");
+
+            Debug.LogException(error, this);
+        }
+    }
+
 #endif
 }
