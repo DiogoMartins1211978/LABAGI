@@ -48,6 +48,34 @@ All profile snapshots remain in `result['player_profiles']`, and card copies/lev
 
 ## Signals and decision times
 
-The notebook also analyzes explicitly tagged SignalChannel events, with counts by event/run and a count chart. If no signal was recorded, it reports that absence rather than treating generic metric events as signals. For one run, the signal event timeline is listed as well.
+The notebook also analyzes explicitly tagged signal events, with counts by event/run and a count chart. Explicit signals remain distinct from metric events. The signals section also shows a frequency chart and compact timeline of recorded gameplay events (room entry/completion, blocked exits, combat, card plays, damage, rewards and path choices), so it remains useful when no explicit signal was published. Gameplay events are blue and explicit signals orange. Profile snapshots and recorder bookkeeping are omitted from these charts. Intervals between sessions are removed from the plotted time axis. Dashed separators and labels S1, S2, etc. identify each session, and a small table retains their UTC dates and observed recording spans. Each span uses the monotonic elapsed time of the selected records; pauses while the same session remains open are retained. Original timestamps in the recordings and CSVs are unchanged. For one run, explicit signal rows are listed as well.
 
 Decision starts and ends join by session and decision ID, so resumed sessions do not create false pairs. Summaries show confirmed, cancelled and incomplete choices by context (card, path or reward), plus mean/median seconds and a chart. Only valid confirmed decisions contribute to means and medians. The recorder's actionable decision time already excludes explicitly paused intervals; cancelled and incomplete choices remain visible. Individual decision rows appear when exactly one run is selected. All these views follow the same RUN_ID, SAVE_SLOT and GAME_VERSION filters.
+
+## CSV export
+
+In the notebook, set `EXPORT_CSV = True` and run all cells. The export follows the current `RUN_ID`, `SAVE_SLOT` and `GAME_VERSION` selection and writes to `Tools/Metrics/exports/run_<runId>/`, or `exports/all_runs/` for multiple runs. Existing notebook results are preserved.
+
+From the project root, the same export is available without Jupyter:
+
+```powershell
+python Tools/Metrics/export_metrics.py "$env:USERPROFILE/AppData/LocalLow/DefaultCompany/EchoesBelow/Metrics" --run-id "659ae2b96f624462a9b27c016e0dbb2f"
+```
+
+CSV files contain the overall and per-run summaries, completed/interrupted encounters, enemy-type summary, all profile snapshots and their ordered decks, signals/counts, decisions/timing summaries, map nodes/edges and room visits. `selection.json` identifies the exported runs and row counts; `warnings.txt` lists recording/analysis warnings. Empty tables still have headers. Missing measurements stay empty rather than becoming zero. Confirmed decision times alone contribute to means/medians, and enemy win rates are exported only for multiple runs. Map node flags describe the recorded generated topology, including unvisited rooms; they are distinct from the notebook's discovery colors.
+
+Re-exporting the same selection updates its report folder.
+
+## Menu signals
+
+New gameplay sessions record `bestiary.opened`, `deckbuilder.opened`, `pause.opened` and `options.audio.opened` / `options.accessibility.opened` / `options.controls.opened`. They appear in orange on the same event-count and timeline charts as the blue gameplay events, and in the signals CSVs. Re-selecting an already visible menu is not another opening.
+
+Signals from the initial menu or between runs have an empty `runId`. Set both `RUN_ID = None` and `SAVE_SLOT = None` to include these session-level signals. A particular run selection includes only signals recorded while that run was active. Old recordings contain no reconstructed menu signals.
+
+## Interactive chart controls
+
+Run the notebook with a Python kernel. In the **Signals** result, immediately above the chart, the Zoom slider and − / + / 1× buttons change horizontal event spacing. First session and Sessions choose the visible session window. No chart parameters need to be edited in code. Controls use `ipywidgets`, included in requirements.txt, and update the chart directly through the notebook kernel.
+
+Scrolling stays horizontal only, and the chart's full height remains visible. The initial window is three sessions at 2× horizontal zoom. Counts, combat/decision metrics and CSV exports retain the complete run/save selection. Session labels and recorded-time coordinates keep the same positions between windows. Zoom preserves timestamps, event values, chart height and other report outputs.
+
+Saved widget state keeps the controls and the initial chart visible when reopening the notebook. Run All once to bind the controls to the active kernel, then adjust them directly in the result without rerunning cells.

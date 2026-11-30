@@ -102,7 +102,7 @@ namespace Tools.Events
                     if (binding == null || binding.channel == null || string.IsNullOrWhiteSpace(binding.eventName)) continue;
                     var channel = binding.channel;
                     string name = binding.eventName;
-                    Action listener = () => Write(new Record { eventName = name, eventKind = "signal" });
+                    Action listener = () => TrackSignal(name);
                     channel.Raised += listener;
                     unsubscribe.Add(() => channel.Raised -= listener);
                 }
@@ -154,6 +154,12 @@ namespace Tools.Events
         }
 
         // --- CUSTOM METRICS ---
+
+        public void TrackSignal(string eventName, string context = "")
+        {
+            if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentException("An event name is required.");
+            Write(new Record { eventName = eventName, eventKind = "signal", context = context ?? "" });
+        }
 
         public void Track(string eventName, MetricEvent data)
         {

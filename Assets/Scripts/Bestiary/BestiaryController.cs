@@ -163,6 +163,7 @@ public class BestiaryController : MonoBehaviour
 
     void SelectSection(BookSection section)
     {
+        bool changed = Section != section;
         if (typography != null) typography.Apply();
         Section = section;
         bool deck = section == BookSection.Deck;
@@ -174,7 +175,11 @@ public class BestiaryController : MonoBehaviour
         if (bestiaryUI != null) bestiaryUI.enabled = !deck;
         if (deckUI != null) deckUI.enabled = deck;
         if (deck && IsOpen) deckVisited = true;
+        if (changed && IsOpen) RecordSectionOpened(section);
     }
+
+    void RecordSectionOpened(BookSection section) => Tools.Events.GameplayMetricsBridge.RecordSignal(
+        section == BookSection.Deck ? "deckbuilder.opened" : "bestiary.opened", gameObject.scene.name);
 
     void OpenBook(BookSection section)
     {
@@ -194,6 +199,7 @@ public class BestiaryController : MonoBehaviour
         closing = false;
         deckVisited = section == BookSection.Deck;
         nextToggleTime = Time.unscaledTime + toggleCooldown;
+        RecordSectionOpened(section);
         if (narration != null) narration.Speak(section == BookSection.Deck ? "Deck book opened. Collection on the left. Current deck on the right." : "Bestiary opened. Press Escape to close.");
     }
 

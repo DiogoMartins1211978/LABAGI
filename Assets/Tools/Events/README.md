@@ -104,3 +104,11 @@ Open `Tools/Metrics/RecordedMetricsAnalysis.ipynb` and set `DATA_DIR` to the act
 The report contains PlayerProfile context (including deck, audio and accessibility settings), confirmed combat victories/defeats, actual HP lost and player turns started. Enemy types are grouped independently of rooms; enemy win rates appear only across multiple runs. Unfinished encounters are excluded and missing measurements remain unavailable. Previous synthetic datasets, tests and extra notebooks have been removed. The [Analysis Guide](../../../Tools/Metrics/README.md) covers setup and run selection.
 
 Existing raw recording events remain available for future use, but room-count, boss-attempt and progression reports are no longer produced. Signal counts and confirmed decision-time summaries remain available in the notebook.
+
+### Menu opening signals
+
+The existing local recorder now writes `bestiary.opened`, `deckbuilder.opened`, `pause.opened`, `options.audio.opened`, `options.accessibility.opened` and `options.controls.opened` with `eventKind = signal` and scene name as context. No cloud analytics package is required. Book events occur only after a successful open or a completed section change; selecting the current tab or a rejected/blocked open does not create another event. Pause records only its own overlay, not the book borrowing the pause state.
+
+The scene bootstrap adds `MenuPanelSignal` at runtime to the existing AudioPanel, AccessibilityPanel and ControlsPanel objects identified by MenuPanelFocus. It observes actual panel/canvas visibility independently of desktop navigation, which VR may disable. An active panel is counted once until hidden and reopened. Scene/prefab assets need no manual wiring.
+
+Signals carry the recorder's current session/run/profile IDs. Main-menu signals outside gameplay have no run ID; they are included by the notebook when RUN_ID and SAVE_SLOT are both None, while an explicit run/save filter excludes unassigned signals. Existing files are not retroactively changed.

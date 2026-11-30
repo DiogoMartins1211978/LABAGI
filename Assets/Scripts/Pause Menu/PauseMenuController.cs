@@ -131,6 +131,8 @@ public class PauseMenuController : MonoBehaviour
         Cursor.visible = true;
         overlay.transform.SetAsLastSibling();
         overlay.SetActive(true);
+        if (overlay == pausePanel)
+            Tools.Events.GameplayMetricsBridge.RecordSignal("pause.opened", gameObject.scene.name);
         StartCoroutine(SelectOverlayNextFrame(overlay, firstSelected));
         return true;
     }

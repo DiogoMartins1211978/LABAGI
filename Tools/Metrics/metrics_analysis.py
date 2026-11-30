@@ -140,7 +140,8 @@ def select_records(records, run_id=None, game_version=None, save_slot=None):
         run_id = run_id.strip()
         if not run_id or run_id.casefold() == 'none':
             run_id = None
-    selected = [row for row in records if row.get('runId')
+    selected = [row for row in records if (row.get('runId') or
+                (run_id is None and save_slot is None and row.get('eventKind') == 'signal'))
                 and (run_id is None or row['runId'] == run_id)
                 and (game_version is None or row.get('gameVersion') == game_version)]
     if save_slot is not None:

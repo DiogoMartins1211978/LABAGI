@@ -57,9 +57,29 @@ namespace Tools.Events
             return sessionRecorder;
         }
 
+        public static void RecordSignal(string eventName, string context = "")
+        {
+            if (!Application.isPlaying) return;
+            EnsureSessionRecorder().TrackSignal(eventName, context);
+        }
+
         static void EnsureObserver(Scene scene, LoadSceneMode mode)
         {
             if (!scene.IsValid() || !scene.isLoaded) return;
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var panel in root.GetComponentsInChildren<MenuPanelFocus>(true))
+                {
+                    string signal = panel.name switch
+                    {
+                        "AudioPanel" => "options.audio.opened",
+                        "AccessibilityPanel" => "options.accessibility.opened",
+                        "ControlsPanel" => "options.controls.opened",
+                        _ => null
+                    };
+                    if (signal == null) continue;
+                    var observer = panel.GetComponent<MenuPanelSignal>() ?? panel.gameObject.AddComponent<MenuPanelSignal>();
+                    observer.Configure(signal);
+                }
             foreach (var root in scene.GetRootGameObjects())
                 if (root.GetComponentInChildren<GameplayMetricsBridge>(true) != null) return;
             foreach (var root in scene.GetRootGameObjects())
